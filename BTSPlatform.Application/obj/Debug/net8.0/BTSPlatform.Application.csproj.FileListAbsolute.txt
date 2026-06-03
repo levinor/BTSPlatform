@@ -1,0 +1,15 @@
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\BTSPlatform.Application.csproj.AssemblyReference.cache
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\BTSPlatform.Application.GeneratedMSBuildEditorConfig.editorconfig
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\BTSPlatform.Application.AssemblyInfoInputs.cache
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\BTSPlatform.Application.AssemblyInfo.cs
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\BTSPlatform.Application.csproj.CoreCompileInputs.cache
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\bin\Debug\net8.0\BTSPlatform.Application.deps.json
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\bin\Debug\net8.0\BTSPlatform.Application.dll
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\bin\Debug\net8.0\BTSPlatform.Application.pdb
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\bin\Debug\net8.0\BTSPlatform.Domain.dll
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\bin\Debug\net8.0\BTSPlatform.Domain.pdb
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\BTSPlatf.C95AFE1F.Up2Date
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\BTSPlatform.Application.dll
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\refint\BTSPlatform.Application.dll
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\BTSPlatform.Application.pdb
+c:\Repos\Personal\BTSPlatformProject\BTSPlatform.Application\obj\Debug\net8.0\ref\BTSPlatform.Application.dll

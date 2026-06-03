@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "kI9JCblb/cc=",
+  "success": true,
+  "projectFilePath": "C:\\Repos\\Personal\\BTSPlatformProject\\BTSPlatform.Application\\BTSPlatform.Application.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\AgudoSegrellesL\\.nuget\\packages\\microsoft.extensions.dependencyinjection.abstractions\\8.0.2\\microsoft.extensions.dependencyinjection.abstractions.8.0.2.nupkg.sha512"
+  ],
+  "logs": []
+}
