@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="BTSPlatform.API/BTSPlatform.API.csproj" />
+  <Project Path="BTSPlatform.Application/BTSPlatform.Application.csproj" />
+  <Project Path="BTSPlatform.Domain/BTSPlatform.Domain.csproj" />
+  <Project Path="BTSPlatform.Infrastructure/BTSPlatform.Infrastructure.csproj" />
+</Solution>
