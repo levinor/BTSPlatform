@@ -6,9 +6,14 @@ import {
   PieChart,
   Pie,
   Cell,
+  LineChart,
+  Line,
+  CartesianGrid,
+  XAxis,
+  YAxis,
 } from 'recharts'
 import { api } from '../api/client'
-import type { PortfolioStatsDto, PositionDto } from '../types/api'
+import type { HistoricalBacktestDto, PortfolioStatsDto, PositionDto, SignalPerformanceDto } from '../types/api'
 import { PageHeader } from '../components/PageHeader'
 import { LoadingPane, ErrorPane, Spinner } from '../components/Feedback'
 import { StatCard, PnlCell } from '../components/DataDisplay'
@@ -66,25 +71,125 @@ function WinRateBar({ winRate }: { winRate: number }) {
   )
 }
 
+function AccuracyBar({ label, accuracy, hit, total }: { label: string; accuracy: number; hit: number; total: number }) {
+  const pct = accuracy * 100
+  return (
+    <div>
+      <div className="flex justify-between text-xs mb-1">
+        <span className="text-slate-400">{label}</span>
+        <span className={clsx('font-mono', pct >= 50 ? 'text-emerald-400' : 'text-rose-400')}>
+          {total === 0 ? 'N/A' : `${pct.toFixed(1)}%`} ({hit}/{total})
+        </span>
+      </div>
+      <div className="h-2 bg-surface-700 rounded-full overflow-hidden">
+        <div
+          className={clsx('h-full rounded-full transition-all', pct >= 50 ? 'bg-emerald-500' : 'bg-rose-500')}
+          style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+function ReadinessBadge({ level, score }: { level: 'ReadyCandidate' | 'ShadowOnly' | 'NotReady'; score: number }) {
+  const styles = {
+    ReadyCandidate: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+    ShadowOnly: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+    NotReady: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+  }[level]
+
+  const label = {
+    ReadyCandidate: 'READY CANDIDATE',
+    ShadowOnly: 'SHADOW ONLY',
+    NotReady: 'NOT READY',
+  }[level]
+
+  return (
+    <div className={clsx('inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold tracking-wide', styles)}>
+      <span className="w-2 h-2 rounded-full bg-current" />
+      <span>{label}</span>
+      <span className="font-mono opacity-90">{score}/100</span>
+    </div>
+  )
+}
+
 export function Portfolio() {
   const { id } = useParams<{ id: string }>()
   const [stats, setStats] = useState<PortfolioStatsDto | null>(null)
+  const [signalPerf, setSignalPerf] = useState<SignalPerformanceDto | null>(null)
+  const [backtest, setBacktest] = useState<HistoricalBacktestDto | null>(null)
   const [positions, setPositions] = useState<PositionDto[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [priceInput, setPriceInput] = useState('')
+  const [lookaheadInput, setLookaheadInput] = useState('60')
+  const [holdToleranceInput, setHoldToleranceInput] = useState('0.5')
+  const [backtestDaysInput, setBacktestDaysInput] = useState('30')
+  const [backtestLookaheadInput, setBacktestLookaheadInput] = useState('240')
+  const [backtestOrderSizeInput, setBacktestOrderSizeInput] = useState('0.1')
+  const [backtestMaxPositionInput, setBacktestMaxPositionInput] = useState('1.0')
+  const [backtestStopInput, setBacktestStopInput] = useState('2')
+  const [backtestTakeInput, setBacktestTakeInput] = useState('4')
   const [refreshing, setRefreshing] = useState(false)
 
   async function loadStats(price?: number) {
     if (!id) return
     setRefreshing(true)
+
+    const lookaheadMinutes = Number.isFinite(Number(lookaheadInput))
+      ? Math.max(1, Math.round(Number(lookaheadInput)))
+      : 60
+    const holdTolerancePercentValue = Number.isFinite(Number(holdToleranceInput))
+      ? Math.max(0, Number(holdToleranceInput) / 100)
+      : 0.005
+    const backtestDays = Number.isFinite(Number(backtestDaysInput))
+      ? Math.max(1, Math.round(Number(backtestDaysInput)))
+      : 30
+    const backtestLookaheadMinutes = Number.isFinite(Number(backtestLookaheadInput))
+      ? Math.max(1, Math.round(Number(backtestLookaheadInput)))
+      : 240
+    const backtestOrderSize = Number.isFinite(Number(backtestOrderSizeInput))
+      ? Math.max(0.0001, Number(backtestOrderSizeInput))
+      : 0.1
+    const backtestMaxPosition = Number.isFinite(Number(backtestMaxPositionInput))
+      ? Math.max(0.0001, Number(backtestMaxPositionInput))
+      : 1.0
+    const backtestStop = Number.isFinite(Number(backtestStopInput))
+      ? Math.max(0, Number(backtestStopInput) / 100)
+      : 0.02
+    const backtestTake = Number.isFinite(Number(backtestTakeInput))
+      ? Math.max(0.0001, Number(backtestTakeInput) / 100)
+      : 0.04
+
+    const now = new Date()
+    const from = new Date(now)
+    from.setUTCDate(now.getUTCDate() - backtestDays)
+
     try {
-      const [s, p] = await Promise.all([
+      const [s, p, perf, bt] = await Promise.all([
         api.portfolio(id, price),
         api.positions(id),
+        api.signalPerformance(id, {
+          limit: 200,
+          lookaheadMinutes,
+          holdTolerancePercent: holdTolerancePercentValue,
+        }),
+        api.backtestHistorical(id, {
+          fromUtc: from.toISOString(),
+          toUtc: now.toISOString(),
+          lookaheadMinutes: backtestLookaheadMinutes,
+          holdTolerancePercent: holdTolerancePercentValue,
+          maxCurvePoints: 220,
+          defaultOrderSize: backtestOrderSize,
+          maxPositionSize: backtestMaxPosition,
+          stopLossPercent: backtestStop,
+          takeProfitPercent: backtestTake,
+        }),
       ])
       setStats(s)
       setPositions(p)
+      setSignalPerf(perf)
+      setBacktest(bt)
     } catch (ex: unknown) {
       setError(ex instanceof Error ? ex.message : 'Failed to load')
     } finally {
@@ -113,12 +218,60 @@ export function Portfolio() {
         title="Portfolio Performance"
         subtitle={`Simulation ${id?.slice(0, 8)}…`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <input
               className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-36 focus:outline-none focus:border-brand-500"
               placeholder="Current price…"
               value={priceInput}
               onChange={e => setPriceInput(e.target.value)}
+            />
+            <input
+              className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-32 focus:outline-none focus:border-brand-500"
+              placeholder="Lookahead min"
+              value={lookaheadInput}
+              onChange={e => setLookaheadInput(e.target.value)}
+            />
+            <input
+              className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-32 focus:outline-none focus:border-brand-500"
+              placeholder="Hold tol %"
+              value={holdToleranceInput}
+              onChange={e => setHoldToleranceInput(e.target.value)}
+            />
+            <input
+              className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-28 focus:outline-none focus:border-brand-500"
+              placeholder="BT days"
+              value={backtestDaysInput}
+              onChange={e => setBacktestDaysInput(e.target.value)}
+            />
+            <input
+              className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-28 focus:outline-none focus:border-brand-500"
+              placeholder="BT lookahead"
+              value={backtestLookaheadInput}
+              onChange={e => setBacktestLookaheadInput(e.target.value)}
+            />
+            <input
+              className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-24 focus:outline-none focus:border-brand-500"
+              placeholder="BT size"
+              value={backtestOrderSizeInput}
+              onChange={e => setBacktestOrderSizeInput(e.target.value)}
+            />
+            <input
+              className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-24 focus:outline-none focus:border-brand-500"
+              placeholder="BT max"
+              value={backtestMaxPositionInput}
+              onChange={e => setBacktestMaxPositionInput(e.target.value)}
+            />
+            <input
+              className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-24 focus:outline-none focus:border-brand-500"
+              placeholder="Stop %"
+              value={backtestStopInput}
+              onChange={e => setBacktestStopInput(e.target.value)}
+            />
+            <input
+              className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-24 focus:outline-none focus:border-brand-500"
+              placeholder="Take %"
+              value={backtestTakeInput}
+              onChange={e => setBacktestTakeInput(e.target.value)}
             />
             <button
               onClick={() => loadStats(priceInput ? +priceInput : undefined)}
@@ -169,6 +322,177 @@ export function Portfolio() {
               accent={stats.winRate >= 0.5 ? 'green' : 'red'}
             />
           </div>
+
+          {signalPerf && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                <StatCard
+                  label="Signal Accuracy"
+                  value={
+                    <span className={signalPerf.accuracy >= 0.5 ? 'text-emerald-400' : 'text-rose-400'}>
+                      {(signalPerf.accuracy * 100).toFixed(1)}%
+                    </span>
+                  }
+                  sub={`${signalPerf.correctSignals}/${signalPerf.evaluatedSignals} correct`}
+                  accent={signalPerf.accuracy >= 0.5 ? 'green' : 'red'}
+                />
+                <StatCard
+                  label="Evaluated Signals"
+                  value={<span className="text-white">{signalPerf.evaluatedSignals}</span>}
+                  sub={`Window ${signalPerf.lookaheadMinutes}m`}
+                  accent="blue"
+                />
+                <StatCard
+                  label="Hold Tolerance"
+                  value={<span className="text-white">{(signalPerf.holdTolerancePercent * 100).toFixed(2)}%</span>}
+                  sub="Flat-move threshold"
+                  accent="amber"
+                />
+                <StatCard
+                  label="Avg Move In Window"
+                  value={
+                    <span className={signalPerf.averageMovePercent >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                      {`${signalPerf.averageMovePercent >= 0 ? '+' : ''}${(signalPerf.averageMovePercent * 100).toFixed(2)}%`}
+                    </span>
+                  }
+                  sub="Signal timestamp to lookahead"
+                  accent={signalPerf.averageMovePercent >= 0 ? 'green' : 'red'}
+                />
+              </div>
+
+              <div className="card mb-6">
+                <p className="text-xs font-medium text-slate-400 mb-4">Accuracy By Signal Type</p>
+                <div className="space-y-4">
+                  <AccuracyBar
+                    label="BUY"
+                    accuracy={signalPerf.buyAccuracy}
+                    hit={signalPerf.buyCorrect}
+                    total={signalPerf.buySignals}
+                  />
+                  <AccuracyBar
+                    label="SELL"
+                    accuracy={signalPerf.sellAccuracy}
+                    hit={signalPerf.sellCorrect}
+                    total={signalPerf.sellSignals}
+                  />
+                  <AccuracyBar
+                    label="HOLD"
+                    accuracy={signalPerf.holdAccuracy}
+                    hit={signalPerf.holdCorrect}
+                    total={signalPerf.holdSignals}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {backtest && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                <StatCard
+                  label="Backtest Return"
+                  value={
+                    <span className={backtest.totalReturn >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                      {`${backtest.totalReturn >= 0 ? '+' : ''}${(backtest.totalReturn * 100).toFixed(2)}%`}
+                    </span>
+                  }
+                  sub={`Final equity $${backtest.finalEquity.toFixed(2)}`}
+                  accent={backtest.totalReturn >= 0 ? 'green' : 'red'}
+                />
+                <StatCard
+                  label="Max Drawdown"
+                  value={<span className="text-amber-400">{`${(backtest.maxDrawdown * 100).toFixed(2)}%`}</span>}
+                  sub="Peak-to-trough"
+                  accent="amber"
+                />
+                <StatCard
+                  label="Executed Trades"
+                  value={<span className="text-white">{backtest.executedBuys + backtest.executedSells}</span>}
+                  sub={`${backtest.executedBuys} buys / ${backtest.executedSells} sells`}
+                  accent="blue"
+                />
+                <StatCard
+                  label="Backtest Accuracy"
+                  value={
+                    <span className={backtest.accuracy >= 0.5 ? 'text-emerald-400' : 'text-rose-400'}>
+                      {(backtest.accuracy * 100).toFixed(1)}%
+                    </span>
+                  }
+                  sub={`${backtest.correctSignals}/${backtest.evaluatedSignals} windows`}
+                  accent={backtest.accuracy >= 0.5 ? 'green' : 'red'}
+                />
+              </div>
+
+              <div className="card mb-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <p className="text-xs font-medium text-slate-400">Production Readiness</p>
+                  <ReadinessBadge level={backtest.readiness.level} score={backtest.readiness.score} />
+                </div>
+                <p className="text-sm text-slate-300 mb-4">{backtest.readiness.recommendation}</p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <p className="text-xs text-emerald-300 mb-2">Strengths</p>
+                    <div className="space-y-2">
+                      {backtest.readiness.strengths.length === 0 ? (
+                        <p className="text-xs text-slate-500">No strengths detected yet.</p>
+                      ) : (
+                        backtest.readiness.strengths.map(item => (
+                          <p key={item} className="text-xs text-slate-300">- {item}</p>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs text-rose-300 mb-2">Risks</p>
+                    <div className="space-y-2">
+                      {backtest.readiness.risks.length === 0 ? (
+                        <p className="text-xs text-slate-500">No immediate risks detected.</p>
+                      ) : (
+                        backtest.readiness.risks.map(item => (
+                          <p key={item} className="text-xs text-slate-300">- {item}</p>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="card mb-6">
+                <p className="text-xs font-medium text-slate-400 mb-4">Historical Backtest Equity Curve</p>
+                <ResponsiveContainer width="100%" height={220}>
+                  <LineChart data={backtest.equityCurve} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
+                    <XAxis
+                      dataKey="timestamp"
+                      tick={{ fill: '#64748b', fontSize: 10 }}
+                      tickFormatter={(v: string) => new Date(v).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <YAxis
+                      tick={{ fill: '#64748b', fontSize: 10 }}
+                      tickFormatter={(v: number) => `$${Math.round(v).toLocaleString()}`}
+                      tickLine={false}
+                      axisLine={false}
+                      width={72}
+                      domain={['auto', 'auto']}
+                    />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: 8, fontSize: 11 }}
+                      itemStyle={{ color: '#cbd5e1' }}
+                      formatter={(value: number, name: string) => [
+                        name === 'equity' ? `$${value.toFixed(2)}` : value.toFixed(2),
+                        name === 'equity' ? 'Equity' : 'Close',
+                      ]}
+                      labelFormatter={(v: string) => new Date(v).toLocaleString()}
+                    />
+                    <Line type="monotone" dataKey="equity" stroke="#22c55e" strokeWidth={2} dot={false} />
+                    <Line type="monotone" dataKey="closePrice" stroke="#0ea5e9" strokeWidth={1} dot={false} strokeDasharray="4 2" />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
 
           {/* ROI gauge + Pie + Win rate */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">

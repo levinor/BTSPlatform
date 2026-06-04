@@ -3,6 +3,7 @@ using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Application.Abstractions.Persistence;
 using BTSPlatform.Application.Abstractions.Providers;
 using BTSPlatform.Application.Abstractions.Trading;
+using BTSPlatform.Application.Configuration;
 using BTSPlatform.Infrastructure.Configuration;
 using BTSPlatform.Infrastructure.Integrations.MachineLearning;
 using BTSPlatform.Infrastructure.Integrations.MarketData;
@@ -24,6 +25,22 @@ public static class DependencyInjection
         services.Configure<ExternalProvidersOptions>(configuration.GetSection(ExternalProvidersOptions.SectionName));
         services.Configure<TradingDecisionOptions>(configuration.GetSection(TradingDecisionOptions.SectionName));
         services.Configure<SimulationModeOptions>(configuration.GetSection(SimulationModeOptions.SectionName));
+        services.Configure<BacktestReadinessOptions>(options =>
+        {
+            configuration.GetSection(BacktestReadinessOptions.SectionName).Bind(options);
+
+            var activeProfile = configuration["BacktestReadinessProfiles:ActiveProfile"];
+            if (string.IsNullOrWhiteSpace(activeProfile))
+            {
+                activeProfile = "Conservative";
+            }
+
+            var profileSection = configuration.GetSection($"BacktestReadinessProfiles:{activeProfile}");
+            if (profileSection.Exists())
+            {
+                profileSection.Bind(options);
+            }
+        });
 
         services.AddMemoryCache();
         services.AddHttpClient("CoinGecko", (serviceProvider, client) =>
