@@ -1,50 +1,56 @@
-# BTSPlatform (Bitcoin Trading Simulation Platform)
+# BTSPlatform
 
-Clean Architecture baseline in .NET 8, designed to evolve into a production-ready Bitcoin trading platform.
+Bitcoin Trading Simulation Platform built on .NET 8 + React.
 
-## Solution Structure
+## What this project does
 
-- `BTSPlatform.Domain`: Core business model and domain rules.
-- `BTSPlatform.Application`: Use cases, contracts, and architecture abstractions.
-- `BTSPlatform.Infrastructure`: External concerns and implementations.
-- `BTSPlatform.API`: Minimal API host and composition root.
+1. Creates trading simulations for `BTCUSDT`.
+2. Pulls market data from CoinGecko.
+3. Produces BUY/SELL/HOLD signals.
+4. Executes paper trades in database records.
+5. Evaluates quality with signal accuracy, historical backtest, and readiness score.
 
-## Clean Architecture Dependency Rules
+## Repository structure
 
-- Domain depends on nothing.
-- Application depends only on Domain.
-- Infrastructure depends on Application and Domain.
-- API depends on Application and Infrastructure.
+- `BTSPlatform.Domain`: domain entities and value objects.
+- `BTSPlatform.Application`: use cases, CQRS queries, contracts.
+- `BTSPlatform.Infrastructure`: persistence, market providers, integrations.
+- `BTSPlatform.API`: minimal API host.
+- `bts-frontend`: React UI.
+- `infra`: Azure Bicep and deployment notes.
+- `docs`: detailed product and operations guides.
 
-## Current Capabilities
+## Start here
 
-- Start simulation (in-memory).
-- Query simulation list and details.
-- Provider abstraction placeholders for Binance/Coinbase.
-- Trading engine and ML integration extension points.
-- Docker files for local container execution.
+1. Functional guide: `docs/APP_USAGE_GUIDE.md`
+2. Deployment guide (local + Azure): `infra/DEPLOYMENT.md`
 
-## Run Locally
+The functional guide includes a phase-based readiness calibration table (Dev, Shadow, Pre-Prod, Prod piloto).
+
+## Quick API run (local)
 
 ```bash
 dotnet restore BTSPlatform.sln
 dotnet run --project BTSPlatform.API
 ```
 
-Swagger UI:
+Swagger:
 
-- `http://localhost:5112/swagger` (launch profile)
-- `http://localhost:8080/swagger` (Docker)
+- `http://localhost:5137/swagger` (dotnet profile)
+- `http://localhost:8080/swagger` (docker)
 
-## Run with Docker
+## Key endpoints
 
-```bash
-docker compose up --build
-```
+- `GET /api/v1/simulations/{id}/signal-performance`
+- `GET /api/v1/simulations/{id}/backtest-historical`
+- `GET /api/v1/simulations/{id}/portfolio`
 
-## Next Extension Paths
+## Readiness profiles
 
-- Replace in-memory persistence with EF Core + PostgreSQL.
-- Add background worker for live simulation loops.
-- Implement real exchange clients for Binance/Coinbase.
-- Integrate ML signal inference via dedicated service.
+- `BacktestReadinessProfiles:ActiveProfile=Conservative|Aggressive`
+- Optional fine tuning via `BacktestReadiness__<PropertyName>`
+
+## Notes
+
+- This system is designed for simulation and validation before real money.
+- Use `Conservative` profile for production-like validation.

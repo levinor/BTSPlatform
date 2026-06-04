@@ -4,6 +4,18 @@
 **/*.user
 **/*.suo
 **/.vs/
+**/[Dd]ebug/
+**/[Rr]elease/
+**/TestResults/
+**/*.cache
+**/*.pdb
+**/*.dll
+**/*.exe
+**/*.deps.json
+**/*.runtimeconfig.json
+**/*.generated.cs
+**/*.nuget.g.props
+**/*.nuget.g.targets
 
 # Node / frontend
 **/node_modules/
@@ -25,6 +37,8 @@
 .idea/
 .DS_Store
 Thumbs.db
+*.tmp
+*.temp
 
 # Secrets
 **/.env
@@ -35,3 +49,6 @@ Thumbs.db
 coverage/
 *.coverage
 *.log
+
+# Local scratch files
+body.json

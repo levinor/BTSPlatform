@@ -1,5 +1,7 @@
 using BTSPlatform.Application.Common.CQRS;
 using BTSPlatform.Application.Contracts;
+using BTSPlatform.Application.UseCases.Queries.GetHistoricalBacktest;
+using BTSPlatform.Application.UseCases.Queries.GetSignalPerformance;
 using BTSPlatform.Application.UseCases.Queries.CalculatePortfolioStats;
 using BTSPlatform.Application.UseCases.Queries.GetMarketData;
 using BTSPlatform.Application.UseCases.Queries.GetOpenPositions;
@@ -30,6 +32,14 @@ public static class TradingDataEndpoints
         group.MapGet("/signals", GetSignals)
             .WithName("GetSignals")
             .WithDescription("Get trading signals for a simulation");
+
+        group.MapGet("/signal-performance", GetSignalPerformance)
+            .WithName("GetSignalPerformance")
+            .WithDescription("Evaluate how accurate the signals were for a simulation");
+
+        group.MapGet("/backtest-historical", GetHistoricalBacktest)
+            .WithName("GetHistoricalBacktest")
+            .WithDescription("Run a historical walk-forward backtest over CoinGecko OHLC data");
 
         group.MapGet("/market", GetMarketData)
             .WithName("GetMarketData")
@@ -81,6 +91,24 @@ public static class TradingDataEndpoints
         return Results.Ok(signals);
     }
 
+    private static async Task<IResult> GetSignalPerformance(
+        Guid id,
+        IQueryDispatcher queryDispatcher,
+        int? limit,
+        int? lookaheadMinutes,
+        decimal? holdTolerancePercent,
+        CancellationToken cancellationToken)
+    {
+        var query = new GetSignalPerformanceQuery(
+            id,
+            limit ?? 200,
+            lookaheadMinutes ?? 60,
+            holdTolerancePercent ?? 0.005m);
+
+        var performance = await queryDispatcher.DispatchAsync<GetSignalPerformanceQuery, SignalPerformanceDto>(query, cancellationToken);
+        return Results.Ok(performance);
+    }
+
     private static async Task<IResult> GetMarketData(
         Guid id,
         IQueryDispatcher queryDispatcher,
@@ -90,5 +118,51 @@ public static class TradingDataEndpoints
         var query = new GetMarketDataQuery(id, limit ?? 500);
         var marketData = await queryDispatcher.DispatchAsync<GetMarketDataQuery, IReadOnlyCollection<MarketDataDto>>(query, cancellationToken);
         return Results.Ok(marketData);
+    }
+
+    private static async Task<IResult> GetHistoricalBacktest(
+        Guid id,
+        IQueryDispatcher queryDispatcher,
+        DateTime? fromUtc,
+        DateTime? toUtc,
+        int? lookaheadMinutes,
+        decimal? holdTolerancePercent,
+        int? rsiPeriod,
+        int? emaFastPeriod,
+        int? emaSlowPeriod,
+        int? macdSignalPeriod,
+        decimal? rsiOversold,
+        decimal? rsiOverbought,
+        int? buyScoreThreshold,
+        int? sellScoreThreshold,
+        decimal? defaultOrderSize,
+        decimal? maxPositionSize,
+        decimal? stopLossPercent,
+        decimal? takeProfitPercent,
+        int? maxCurvePoints,
+        CancellationToken cancellationToken)
+    {
+        var query = new GetHistoricalBacktestQuery(
+            id,
+            fromUtc,
+            toUtc,
+            lookaheadMinutes ?? 240,
+            holdTolerancePercent ?? 0.005m,
+            rsiPeriod ?? 14,
+            emaFastPeriod ?? 12,
+            emaSlowPeriod ?? 26,
+            macdSignalPeriod ?? 9,
+            rsiOversold ?? 30m,
+            rsiOverbought ?? 70m,
+            buyScoreThreshold ?? 2,
+            sellScoreThreshold ?? -2,
+            defaultOrderSize ?? 0.1m,
+            maxPositionSize ?? 1.0m,
+            stopLossPercent ?? 0.02m,
+            takeProfitPercent ?? 0.04m,
+            maxCurvePoints ?? 250);
+
+        var report = await queryDispatcher.DispatchAsync<GetHistoricalBacktestQuery, HistoricalBacktestDto>(query, cancellationToken);
+        return Results.Ok(report);
     }
 }
