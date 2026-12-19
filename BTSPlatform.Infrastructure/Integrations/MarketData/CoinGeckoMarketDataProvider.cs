@@ -11,12 +11,6 @@ namespace BTSPlatform.Infrastructure.Integrations.MarketData;
 
 public sealed class CoinGeckoMarketDataProvider : IMarketDataProvider
 {
-    private static readonly IReadOnlyDictionary<string, string> CoinIdByBaseAsset =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["BTC"] = "bitcoin"
-        };
-
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IMemoryCache _memoryCache;
     private readonly ExternalProvidersOptions _options;
@@ -35,24 +29,52 @@ public sealed class CoinGeckoMarketDataProvider : IMarketDataProvider
     {
         var (coinId, vsCurrency) = ResolveCoinAndQuote(symbol);
         var cacheKey = $"coingecko:price:{coinId}:{vsCurrency}";
+        var staleCacheKey = $"{cacheKey}:stale";
 
-        return await _memoryCache.GetOrCreateAsync(cacheKey, async entry =>
+        if (_memoryCache.TryGetValue(cacheKey, out decimal cachedPrice))
         {
-            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(_options.CurrentPriceCacheSeconds);
+            return cachedPrice;
+        }
 
-            var client = _httpClientFactory.CreateClient("CoinGecko");
-            var uri = $"simple/price?ids={coinId}&vs_currencies={vsCurrency}";
-            var response = await client.GetFromJsonAsync<Dictionary<string, Dictionary<string, decimal>>>(uri, cancellationToken)
-                ?? throw new InvalidOperationException("CoinGecko latest price response was empty.");
-
-            if (!response.TryGetValue(coinId, out var quoteMap) ||
-                !quoteMap.TryGetValue(vsCurrency, out var price))
+        if (_memoryCache.TryGetValue(staleCacheKey, out decimal stalePrice))
+        {
+            try
             {
-                throw new InvalidOperationException($"CoinGecko price not found for coin '{coinId}' and currency '{vsCurrency}'.");
+                var refreshedPrice = await FetchLatestPriceAsync(coinId, vsCurrency, cancellationToken);
+                CacheLatestPrice(cacheKey, staleCacheKey, refreshedPrice);
+                return refreshedPrice;
             }
+            catch (HttpRequestException)
+            {
+                return stalePrice;
+            }
+        }
 
-            return price;
-        });
+        var fetchedPrice = await FetchLatestPriceAsync(coinId, vsCurrency, cancellationToken);
+        CacheLatestPrice(cacheKey, staleCacheKey, fetchedPrice);
+        return fetchedPrice;
+    }
+
+    private async Task<decimal> FetchLatestPriceAsync(string coinId, string vsCurrency, CancellationToken cancellationToken)
+    {
+        var client = _httpClientFactory.CreateClient("CoinGecko");
+        var uri = $"simple/price?ids={coinId}&vs_currencies={vsCurrency}";
+        var response = await client.GetFromJsonAsync<Dictionary<string, Dictionary<string, decimal>>>(uri, cancellationToken)
+            ?? throw new InvalidOperationException("CoinGecko latest price response was empty.");
+
+        if (!response.TryGetValue(coinId, out var quoteMap) ||
+            !quoteMap.TryGetValue(vsCurrency, out var price))
+        {
+            throw new InvalidOperationException($"CoinGecko price not found for coin '{coinId}' and currency '{vsCurrency}'.");
+        }
+
+        return price;
+    }
+
+    private void CacheLatestPrice(string cacheKey, string staleCacheKey, decimal price)
+    {
+        _memoryCache.Set(cacheKey, price, TimeSpan.FromSeconds(_options.CurrentPriceCacheSeconds));
+        _memoryCache.Set(staleCacheKey, price, TimeSpan.FromMinutes(10));
     }
 
     public async Task<IReadOnlyCollection<BTSPlatform.Domain.Entities.MarketData>> GetHistoricalOhlcAsync(
@@ -72,7 +94,7 @@ public sealed class CoinGeckoMarketDataProvider : IMarketDataProvider
         var normalizedTo = DateTime.SpecifyKind(toUtc, DateTimeKind.Utc);
         var days = ResolveSupportedDays(normalizedFrom, normalizedTo);
 
-        var cacheKey = $"coingecko:ohlc:{coinId}:{vsCurrency}:{days}:{normalizedFrom:yyyyMMddHH}:{normalizedTo:yyyyMMddHH}";
+        var cacheKey = $"coingecko:ohlc:{coinId}:{vsCurrency}:{days}:{tradingSimulationId}:{normalizedFrom:yyyyMMddHH}:{normalizedTo:yyyyMMddHH}";
 
         return await _memoryCache.GetOrCreateAsync(cacheKey, async entry =>
         {
@@ -169,11 +191,11 @@ public sealed class CoinGeckoMarketDataProvider : IMarketDataProvider
         return 365;
     }
 
-    private static (string CoinId, string VsCurrency) ResolveCoinAndQuote(string symbol)
+    private (string CoinId, string VsCurrency) ResolveCoinAndQuote(string symbol)
     {
         var pair = TradingPair.FromSymbol(symbol);
 
-        if (!CoinIdByBaseAsset.TryGetValue(pair.BaseAsset, out var coinId))
+        if (!_options.CoinGeckoCoinIds.TryGetValue(pair.BaseAsset, out var coinId))
         {
             throw new NotSupportedException($"CoinGecko mapping is not configured for base asset '{pair.BaseAsset}'.");
         }

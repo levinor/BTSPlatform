@@ -14,17 +14,20 @@ public sealed class IndicatorBasedTradingDecisionEngine : ITradingDecisionEngine
 {
     private readonly IMarketDataProvider _marketDataProvider;
     private readonly IMachineLearningSignalProvider _machineLearningSignalProvider;
+    private readonly IPredictionRepository _predictionRepository;
     private readonly IPositionRepository _positionRepository;
     private readonly TradingDecisionOptions _options;
 
     public IndicatorBasedTradingDecisionEngine(
         IMarketDataProvider marketDataProvider,
         IMachineLearningSignalProvider machineLearningSignalProvider,
+        IPredictionRepository predictionRepository,
         IPositionRepository positionRepository,
         IOptions<TradingDecisionOptions> options)
     {
         _marketDataProvider = marketDataProvider;
         _machineLearningSignalProvider = machineLearningSignalProvider;
+        _predictionRepository = predictionRepository;
         _positionRepository = positionRepository;
         _options = options.Value;
     }
@@ -45,7 +48,12 @@ public sealed class IndicatorBasedTradingDecisionEngine : ITradingDecisionEngine
         var closes = history
             .OrderBy(x => x.Timestamp)
             .Select(x => x.Close.Value)
-            .ToArray();
+            .ToList();
+
+        if (closes.Count == 0 || closes[^1] != currentPrice)
+        {
+            closes.Add(currentPrice);
+        }
 
         var openPositions = await _positionRepository.ListOpenBySimulationAsync(simulation.Id, cancellationToken);
         var openExposure = openPositions.Sum(x => x.Amount.Value);
@@ -56,7 +64,7 @@ public sealed class IndicatorBasedTradingDecisionEngine : ITradingDecisionEngine
         }
 
         var minimumCandles = Math.Max(_options.EmaSlowPeriod + _options.MacdSignalPeriod, _options.RsiPeriod + 1);
-        if (closes.Length < minimumCandles)
+        if (closes.Count < minimumCandles)
         {
             return Signal.Create(simulation.Id, SignalType.Hold, "Insufficient historical candles for indicators.", now);
         }
@@ -66,7 +74,12 @@ public sealed class IndicatorBasedTradingDecisionEngine : ITradingDecisionEngine
         var emaSlow = TechnicalIndicators.CalculateEma(closes, _options.EmaSlowPeriod);
         var (macd, macdSignal, _) = TechnicalIndicators.CalculateMacd(closes, _options.EmaFastPeriod, _options.EmaSlowPeriod, _options.MacdSignalPeriod);
 
-        var mlDecision = (await _machineLearningSignalProvider.GetSignalAsync(symbol, cancellationToken)).Trim().ToUpperInvariant();
+        var mlPrediction = await _machineLearningSignalProvider.GetPredictionAsync(symbol, cancellationToken);
+        await _predictionRepository.AddAsync(
+            Prediction.Create(simulation.Id, mlPrediction.Direction, mlPrediction.Confidence, now),
+            cancellationToken);
+
+        var mlDecision = mlPrediction.Label.Trim().ToUpperInvariant();
         var reasons = new List<string>();
         var score = 0;
 

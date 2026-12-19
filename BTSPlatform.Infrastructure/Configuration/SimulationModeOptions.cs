@@ -5,6 +5,7 @@ public sealed class SimulationModeOptions
     public const string SectionName = "SimulationMode";
 
     public bool Enabled { get; init; } = true;
+    public int CycleIntervalSeconds { get; init; } = 5;
     public decimal DefaultOrderSize { get; init; } = 0.1m;
     public decimal MaxPositionSize { get; init; } = 1.0m;
 
