@@ -13,8 +13,8 @@ public sealed class TradingDecisionOptions
     public decimal RsiOversold { get; init; } = 30m;
     public decimal RsiOverbought { get; init; } = 70m;
 
-    public int BuyScoreThreshold { get; init; } = 2;
-    public int SellScoreThreshold { get; init; } = -2;
+    public int BuyScoreThreshold { get; init; } = 1;
+    public int SellScoreThreshold { get; init; } = -1;
 
     public decimal MaxPositionSize { get; init; } = 1.0m;
     public decimal DefaultOrderSize { get; init; } = 0.1m;

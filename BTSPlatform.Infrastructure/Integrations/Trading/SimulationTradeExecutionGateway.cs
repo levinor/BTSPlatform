@@ -58,6 +58,23 @@ public sealed class SimulationTradeExecutionGateway : ITradeExecutionGateway
         await ExecuteSellAsync(simulation, executionTimeUtc, executionPrice, cancellationToken);
     }
 
+    public async Task CloseOpenPositionsAsync(TradingSimulation simulation, CancellationToken cancellationToken)
+    {
+        var executionTimeUtc = _options.FixedTimestampUtc is DateTime fixedTime
+            ? DateTime.SpecifyKind(fixedTime, DateTimeKind.Utc)
+            : DateTime.UtcNow;
+
+        var executionPriceValue = _options.FixedExecutionPrice
+            ?? await _marketDataProvider.GetLatestPriceAsync(simulation.Pair.ToString(), cancellationToken);
+
+        if (executionPriceValue <= 0)
+        {
+            throw new InvalidOperationException("Execution price must be greater than zero.");
+        }
+
+        await ExecuteSellAsync(simulation, executionTimeUtc, new Price(executionPriceValue), cancellationToken);
+    }
+
     private async Task ExecuteBuyAsync(
         TradingSimulation simulation,
         DateTime executionTimeUtc,

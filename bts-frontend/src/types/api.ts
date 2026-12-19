@@ -1,6 +1,6 @@
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
-export type SimulationStatus = 'Pending' | 'Running' | 'Completed' | 'Failed'
+export type SimulationStatus = 'Pending' | 'Running' | 'Completed' | 'Failed' | 'Paused'
 export type TradeType = 'Buy' | 'Sell'
 export type TradeStatus = 'Open' | 'Closed'
 export type PositionStatus = 'Open' | 'Closed'

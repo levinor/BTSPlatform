@@ -52,6 +52,21 @@ public sealed class TradingSimulation
         StartedUtc ??= DateTime.UtcNow;
     }
 
+    public void MarkCompleted()
+    {
+        Status = SimulationStatus.Completed;
+    }
+
+    public void MarkPaused()
+    {
+        Status = SimulationStatus.Paused;
+    }
+
+    public void MarkFailed()
+    {
+        Status = SimulationStatus.Failed;
+    }
+
     public void AddTrade(Trade trade)
     {
         _trades.Add(trade);

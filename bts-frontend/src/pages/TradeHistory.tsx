@@ -27,14 +27,34 @@ export function TradeHistory() {
   const [limit, setLimit] = useState(200)
   const [filter, setFilter] = useState<'All' | 'Buy' | 'Sell'>('All')
 
+  async function load(isPolling = false) {
+    if (!id) return
+    if (!isPolling) {
+      setLoading(true)
+    }
+    setError(null)
+
+    try {
+      const data = await api.trades(id, limit)
+      setTrades(data)
+    } catch (ex: unknown) {
+      setError(ex instanceof Error ? ex.message : 'Failed to load')
+    } finally {
+      if (!isPolling) {
+        setLoading(false)
+      }
+    }
+  }
+
   useEffect(() => {
     if (!id) return
-    setLoading(true)
-    setError(null)
-    api.trades(id, limit)
-      .then(setTrades)
-      .catch(ex => setError(ex instanceof Error ? ex.message : 'Failed to load'))
-      .finally(() => setLoading(false))
+    void load()
+
+    const intervalId = window.setInterval(() => {
+      void load(true)
+    }, 10000)
+
+    return () => window.clearInterval(intervalId)
   }, [id, limit])
 
   const filtered = filter === 'All' ? trades : trades.filter(t => t.type === filter)

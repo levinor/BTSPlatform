@@ -14,7 +14,7 @@ export default function App() {
 
         {/* Simulation sub-pages */}
         <Route path="simulation/:id">
-          <Route index element={<Dashboard />} />
+          <Route index element={<Navigate to="market" replace />} />
           <Route path="market"    element={<MarketView />} />
           <Route path="trades"    element={<TradeHistory />} />
           <Route path="portfolio" element={<Portfolio />} />

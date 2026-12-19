@@ -44,6 +44,30 @@ public static class SimulationEndpoints
             return Results.Created($"/api/v1/simulations/{simulation.Id}", simulation);
         });
 
+        group.MapPost("/{id:guid}/stop", async (Guid id, ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
+        {
+            var simulation = await simulationService.StopAsync(id, cancellationToken);
+            return simulation is null ? Results.NotFound() : Results.Ok(simulation);
+        });
+
+        group.MapPost("/{id:guid}/pause", async (Guid id, ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
+        {
+            var simulation = await simulationService.PauseAsync(id, cancellationToken);
+            return simulation is null ? Results.NotFound() : Results.Ok(simulation);
+        });
+
+        group.MapPost("/{id:guid}/resume", async (Guid id, ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
+        {
+            var simulation = await simulationService.ResumeAsync(id, cancellationToken);
+            return simulation is null ? Results.NotFound() : Results.Ok(simulation);
+        });
+
+        group.MapPost("/{id:guid}/close-positions", async (Guid id, ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
+        {
+            var simulation = await simulationService.ClosePositionsAsync(id, cancellationToken);
+            return simulation is null ? Results.NotFound() : Results.Ok(simulation);
+        });
+
         return app;
     }
 }

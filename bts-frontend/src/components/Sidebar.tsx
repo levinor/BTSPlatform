@@ -62,7 +62,7 @@ export function Sidebar() {
         {navItems.map(({ to, label, icon }) => (
           <NavLink
             key={to}
-            to={id ? `${prefix}${to}` : '/'}
+            to={to === '' ? '/' : id ? `${prefix}${to}` : '/'}
             end={to === ''}
             className={({ isActive }) =>
               clsx(
