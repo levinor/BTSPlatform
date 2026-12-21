@@ -1,8 +1,7 @@
+using BTSPlatform.Application.Abstractions.Trading;
 using BTSPlatform.Application.Services;
 using BTSPlatform.Application.Common.CQRS;
 using BTSPlatform.Application.Contracts;
-using BTSPlatform.Application.UseCases.Commands.CloseTrade;
-using BTSPlatform.Application.UseCases.Commands.OpenTrade;
 using BTSPlatform.Application.UseCases.Queries.CalculatePortfolioStats;
 using BTSPlatform.Application.UseCases.Queries.GetMarketData;
 using BTSPlatform.Application.UseCases.Queries.GetHistoricalBacktest;
@@ -21,8 +20,7 @@ public static class DependencyInjection
         services.AddScoped<ITradingSimulationService, TradingSimulationService>();
         services.AddScoped<IQueryDispatcher, QueryDispatcher>();
 
-        services.AddScoped<ICommandHandler<OpenTradeCommand, TradeDto>, OpenTradeCommandHandler>();
-        services.AddScoped<ICommandHandler<CloseTradeCommand, TradeDto>, CloseTradeCommandHandler>();
+        services.AddScoped<IFeeScheduleProvider, ExchangeFeeScheduleProvider>();
 
         services.AddScoped<IQueryHandler<GetOpenPositionsQuery, IReadOnlyCollection<PositionDto>>, GetOpenPositionsQueryHandler>();
         services.AddScoped<IQueryHandler<GetTradeHistoryQuery, IReadOnlyCollection<TradeDto>>, GetTradeHistoryQueryHandler>();

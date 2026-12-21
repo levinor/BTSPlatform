@@ -10,4 +10,9 @@ public sealed class BinanceTradeExecutionGateway : ITradeExecutionGateway
         // Future real-trading adapter point for Binance order placement.
         return Task.CompletedTask;
     }
+
+    public Task CloseOpenPositionsAsync(TradingSimulation simulation, CancellationToken cancellationToken)
+    {
+        return Task.CompletedTask;
+    }
 }

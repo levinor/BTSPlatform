@@ -1,5 +1,6 @@
 import type {
   SimulationDto,
+  SimulationStatus,
   TradeDto,
   PositionDto,
   PortfolioStatsDto,
@@ -12,6 +13,34 @@ import type {
 } from '../types/api'
 
 const BASE_URL = '/api/v1'
+
+function normalizeSimulationStatus(value: unknown): SimulationStatus {
+  if (typeof value === 'string') {
+    if (value === 'Pending' || value === 'Running' || value === 'Completed' || value === 'Failed' || value === 'Paused') {
+      return value
+    }
+  }
+
+  if (typeof value === 'number') {
+    switch (value) {
+      case 0: return 'Pending'
+      case 1: return 'Running'
+      case 2: return 'Completed'
+      case 3: return 'Failed'
+      case 4: return 'Paused'
+      default: return 'Failed'
+    }
+  }
+
+  return 'Failed'
+}
+
+function normalizeSimulation(sim: SimulationDto): SimulationDto {
+  return {
+    ...sim,
+    status: normalizeSimulationStatus((sim as SimulationDto & { status: unknown }).status),
+  }
+}
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`)
@@ -38,10 +67,34 @@ export const api = {
   health: () => get<HealthResponse>('/health'),
 
   simulations: {
-    list: () => get<SimulationDto[]>('/simulations'),
-    get: (id: string) => get<SimulationDto>(`/simulations/${id}`),
-    start: (req: SimulationStartRequest) =>
-      post<SimulationStartRequest, SimulationDto>('/simulations', req),
+    list: async () => {
+      const data = await get<SimulationDto[]>('/simulations')
+      return data.map(normalizeSimulation)
+    },
+    get: async (id: string) => {
+      const data = await get<SimulationDto>(`/simulations/${id}`)
+      return normalizeSimulation(data)
+    },
+    start: async (req: SimulationStartRequest) => {
+      const data = await post<SimulationStartRequest, SimulationDto>('/simulations', req)
+      return normalizeSimulation(data)
+    },
+    stop: async (id: string) => {
+      const data = await post<Record<string, never>, SimulationDto>(`/simulations/${id}/stop`, {})
+      return normalizeSimulation(data)
+    },
+    pause: async (id: string) => {
+      const data = await post<Record<string, never>, SimulationDto>(`/simulations/${id}/pause`, {})
+      return normalizeSimulation(data)
+    },
+    resume: async (id: string) => {
+      const data = await post<Record<string, never>, SimulationDto>(`/simulations/${id}/resume`, {})
+      return normalizeSimulation(data)
+    },
+    closePositions: async (id: string) => {
+      const data = await post<Record<string, never>, SimulationDto>(`/simulations/${id}/close-positions`, {})
+      return normalizeSimulation(data)
+    },
   },
 
   trades: (id: string, limit = 200) =>
@@ -79,8 +132,8 @@ export const api = {
       lookaheadMinutes?: number
       holdTolerancePercent?: number
       maxCurvePoints?: number
-      defaultOrderSize?: number
-      maxPositionSize?: number
+      orderSizeFraction?: number
+      maxExposureFraction?: number
       stopLossPercent?: number
       takeProfitPercent?: number
     },
@@ -91,8 +144,8 @@ export const api = {
     if (options?.lookaheadMinutes != null) params.set('lookaheadMinutes', String(options.lookaheadMinutes))
     if (options?.holdTolerancePercent != null) params.set('holdTolerancePercent', String(options.holdTolerancePercent))
     if (options?.maxCurvePoints != null) params.set('maxCurvePoints', String(options.maxCurvePoints))
-    if (options?.defaultOrderSize != null) params.set('defaultOrderSize', String(options.defaultOrderSize))
-    if (options?.maxPositionSize != null) params.set('maxPositionSize', String(options.maxPositionSize))
+    if (options?.orderSizeFraction != null) params.set('orderSizeFraction', String(options.orderSizeFraction))
+    if (options?.maxExposureFraction != null) params.set('maxExposureFraction', String(options.maxExposureFraction))
     if (options?.stopLossPercent != null) params.set('stopLossPercent', String(options.stopLossPercent))
     if (options?.takeProfitPercent != null) params.set('takeProfitPercent', String(options.takeProfitPercent))
 

@@ -25,6 +25,7 @@ public sealed class TradeConfiguration : IEntityTypeConfiguration<Trade>
             .HasPrecision(18, 8)
             .IsRequired();
 
+        builder.Property(x => x.Fee).HasPrecision(18, 8).IsRequired();
         builder.Property(x => x.Timestamp).IsRequired();
         builder.Property(x => x.Status).HasConversion<int>().IsRequired();
         builder.Property(x => x.TradingSimulationId).IsRequired();

@@ -26,7 +26,8 @@ public sealed class GetTradeHistoryQueryHandler : IQueryHandler<GetTradeHistoryQ
             x.Amount.Value,
             x.Price.Value,
             x.Timestamp,
-            MapTradeStatus(x.Status))).ToArray();
+            MapTradeStatus(x.Status),
+            x.Fee)).ToArray();
     }
 
     private static TradeTypeDto MapTradeType(TradeType type) => type switch

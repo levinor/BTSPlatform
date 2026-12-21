@@ -14,17 +14,20 @@ public sealed class TradingSimulationService : ITradingSimulationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IExchangeProviderRegistry _exchangeProviderRegistry;
     private readonly ITradingEngine _tradingEngine;
+    private readonly ITradeExecutionGateway _tradeExecutionGateway;
 
     public TradingSimulationService(
         ITradingSimulationRepository repository,
         IUnitOfWork unitOfWork,
         IExchangeProviderRegistry exchangeProviderRegistry,
-        ITradingEngine tradingEngine)
+        ITradingEngine tradingEngine,
+        ITradeExecutionGateway tradeExecutionGateway)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
         _exchangeProviderRegistry = exchangeProviderRegistry;
         _tradingEngine = tradingEngine;
+        _tradeExecutionGateway = tradeExecutionGateway;
     }
 
     public async Task<SimulationDto> StartAsync(SimulationStartRequest request, CancellationToken cancellationToken)
@@ -58,6 +61,63 @@ public sealed class TradingSimulationService : ITradingSimulationService
         return simulations.Select(ToDto).ToArray();
     }
 
+    public async Task<SimulationDto?> ResumeAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var simulation = await _repository.GetTrackedByIdAsync(id, cancellationToken);
+        if (simulation is null)
+        {
+            return null;
+        }
+
+        if (simulation.Status is SimulationStatus.Completed or SimulationStatus.Failed)
+        {
+            return ToDto(simulation);
+        }
+
+        simulation.MarkRunning();
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return ToDto(simulation);
+    }
+
+    public async Task<SimulationDto?> PauseAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var simulation = await _repository.GetTrackedByIdAsync(id, cancellationToken);
+        if (simulation is null)
+        {
+            return null;
+        }
+
+        if (simulation.Status is SimulationStatus.Completed or SimulationStatus.Failed or SimulationStatus.Paused)
+        {
+            return ToDto(simulation);
+        }
+
+        simulation.MarkPaused();
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return ToDto(simulation);
+    }
+
+    public async Task<SimulationDto?> ClosePositionsAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var simulation = await _repository.GetForTradingAsync(id, cancellationToken);
+        if (simulation is null)
+        {
+            return null;
+        }
+
+        await _tradeExecutionGateway.CloseOpenPositionsAsync(simulation, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return ToDto(simulation);
+    }
+
+    public async Task<SimulationDto?> StopAsync(Guid id, CancellationToken cancellationToken)
+    {
+        return await PauseAsync(id, cancellationToken);
+    }
+
     private static SimulationDto ToDto(TradingSimulation simulation)
     {
         return new SimulationDto(
@@ -76,6 +136,7 @@ public sealed class TradingSimulationService : ITradingSimulationService
         SimulationStatus.Running   => SimulationStatusDto.Running,
         SimulationStatus.Completed => SimulationStatusDto.Completed,
         SimulationStatus.Failed    => SimulationStatusDto.Failed,
+        SimulationStatus.Paused    => SimulationStatusDto.Paused,
         _                          => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
 }

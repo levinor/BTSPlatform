@@ -1,4 +1,4 @@
-namespace BTSPlatform.Infrastructure.Integrations.Trading.Indicators;
+namespace BTSPlatform.Domain.Indicators;
 
 public static class TechnicalIndicators
 {

@@ -31,6 +31,10 @@ public sealed class PositionConfiguration : IEntityTypeConfiguration<Position>
             .IsRequired();
 
         builder.Property(x => x.ProfitLoss).HasPrecision(18, 8).IsRequired();
+        builder.Property(x => x.EntryFee).HasPrecision(18, 8).IsRequired();
+        builder.Property(x => x.ExitFee).HasPrecision(18, 8).IsRequired();
+        builder.Ignore(x => x.CostBasis);
+        builder.Ignore(x => x.EntryNotional);
         builder.Property(x => x.Status).HasConversion<int>().IsRequired();
         builder.Property(x => x.TradingSimulationId).IsRequired();
 
