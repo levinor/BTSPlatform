@@ -9,16 +9,13 @@ namespace BTSPlatform.Application.UseCases.Queries.CalculatePortfolioStats;
 public sealed class CalculatePortfolioStatsQueryHandler : IQueryHandler<CalculatePortfolioStatsQuery, PortfolioStatsDto>
 {
     private readonly ITradingSimulationRepository _simulationRepository;
-    private readonly IPositionRepository _positionRepository;
     private readonly IMarketDataProvider _marketDataProvider;
 
     public CalculatePortfolioStatsQueryHandler(
         ITradingSimulationRepository simulationRepository,
-        IPositionRepository positionRepository,
         IMarketDataProvider marketDataProvider)
     {
         _simulationRepository = simulationRepository;
-        _positionRepository = positionRepository;
         _marketDataProvider = marketDataProvider;
     }
 
@@ -29,10 +26,12 @@ public sealed class CalculatePortfolioStatsQueryHandler : IQueryHandler<Calculat
             throw new ArgumentOutOfRangeException(nameof(query.CurrentMarketPrice), "CurrentMarketPrice must be greater than zero.");
         }
 
-        var simulation = await _simulationRepository.GetByIdAsync(query.TradingSimulationId, cancellationToken)
+        // Cash and positions come from one snapshot: reading them separately could mix pre-trade cash
+        // with post-trade positions while the runner is executing.
+        var simulation = await _simulationRepository.GetWithPositionsAsync(query.TradingSimulationId, cancellationToken)
             ?? throw new KeyNotFoundException($"Simulation '{query.TradingSimulationId}' was not found.");
 
-        var positions = await _positionRepository.ListBySimulationAsync(query.TradingSimulationId, cancellationToken);
+        var positions = simulation.Positions;
         var closed = positions.Where(x => x.Status == PositionStatus.Closed).ToArray();
         var open = positions.Where(x => x.Status == PositionStatus.Open).ToArray();
 

@@ -108,6 +108,8 @@ Criterios:
   - [ ] Mensaje claro cuando el capital es tan pequeno que no supera `MinOrderNotional`.
   - [ ] Margen de 3e-8 en `Buy` que deja "polvo" en importes redondos (cosmetico).
   - [ ] CI en GitHub Actions que ejecute los tests (incluidos los de PostgreSQL con `BTS_TEST_POSTGRES`).
+  - [ ] (Revision de Copilot en la PR #1) La vela en curso se guarda en el primer sondeo y no se actualiza (`SimulatedTradingEngine.PersistNewMarketDataAsync`): cierre, maximo, minimo y volumen quedan congelados. Se resuelve con la ingesta de solo velas cerradas.
+  - [ ] (Revision de Copilot en la PR #1) Dashboard: los botones Pausar/Reanudar/Cerrar estan dentro del `<button>` de la tarjeta (HTML invalido, mala accesibilidad). Se resuelve en el rediseño del frontend.
 
 ### Fase 2 - Estrategias base
 - [ ] Seguimiento de tendencia en velas diarias con ajuste por volatilidad.

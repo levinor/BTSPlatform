@@ -226,6 +226,47 @@ public sealed class SimulationTradeExecutionGatewayTests : IDisposable
         Assert.Equal(1, await verify.Positions.CountAsync(x => x.TradingSimulationId == simulation.Id));
     }
 
+    [Fact]
+    public async Task Portfolio_snapshot_loads_cash_and_every_position_together()
+    {
+        var id = await SeedSimulationWithTwoOpenPositionsAsync();
+        await using (var context = NewContext())
+        {
+            var simulation = await new TradingSimulationRepository(context).GetForTradingAsync(id, CancellationToken.None);
+            await Gateway(context, price: 150m).ExecuteAsync(simulation!, Signal.Create(id, SignalType.Sell, "test", Now), CancellationToken.None);
+            await context.SaveChangesAsync();
+        }
+
+        await using var read = NewContext();
+        var snapshot = await new TradingSimulationRepository(read).GetWithPositionsAsync(id, CancellationToken.None);
+
+        Assert.NotNull(snapshot);
+        Assert.Equal(2, snapshot.Positions.Count(x => x.Status == PositionStatus.Closed));
+        Assert.Equal(10_000m + snapshot.Positions.Sum(x => x.ProfitLoss), snapshot.CashBalance);
+        Assert.Empty(read.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task Runner_sees_every_running_simulation_not_only_the_first_250()
+    {
+        await using (var context = NewContext())
+        {
+            for (var i = 0; i < 260; i++)
+            {
+                var simulation = TradingSimulation.Create(TradingPair.FromSymbol("BTCUSDT"), 1_000m, null);
+                simulation.MarkRunning();
+                context.TradingSimulations.Add(simulation);
+            }
+
+            await context.SaveChangesAsync();
+        }
+
+        await using var read = NewContext();
+        var ids = await new TradingSimulationRepository(read).ListIdsByStatusAsync(SimulationStatus.Running, CancellationToken.None);
+
+        Assert.Equal(260, ids.Count);
+    }
+
     private sealed class FixedFees : IFeeScheduleProvider
     {
         public Task<FeeSchedule> GetForAsync(TradingSimulation simulation, CancellationToken cancellationToken) =>

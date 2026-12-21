@@ -12,7 +12,7 @@ public sealed class PortfolioStatsTests
     private static readonly DateTime Now = new(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
 
     private static CalculatePortfolioStatsQueryHandler Handler(TradingSimulation simulation, IMarketDataProvider market) =>
-        new(new FakeSimulationRepository(simulation), new InMemoryPositions(simulation), market);
+        new(new FakeSimulationRepository(simulation), market);
 
     [Fact]
     public async Task Roi_is_measured_on_initial_capital_and_pnl_adds_up()
@@ -56,15 +56,6 @@ public sealed class PortfolioStatsTests
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() => Handler(simulation, new BrokenMarket())
             .HandleAsync(new CalculatePortfolioStatsQuery(Guid.NewGuid(), null), CancellationToken.None));
-    }
-
-    private sealed class InMemoryPositions(TradingSimulation simulation) : IPositionRepository
-    {
-        public Task<IReadOnlyCollection<Position>> ListBySimulationAsync(Guid simulationId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyCollection<Position>>(simulation.Positions.ToArray());
-
-        public Task AddAsync(Position position, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<IReadOnlyCollection<Position>> ListOpenBySimulationAsync(Guid simulationId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class BrokenMarket : IMarketDataProvider
