@@ -226,9 +226,10 @@ Checklist sugerido:
 
 ## 12. Limitaciones actuales importantes
 
-1. El proveedor ML actual por defecto es `NoOp` (tiende a HOLD).
-2. No se modelan costes reales (fees, slippage, latency) de forma completa.
-3. El backtest es una aproximacion walk-forward basada en velas CoinGecko.
+1. No hay componente de ML: la estrategia es una puntuacion de indicadores (EMA, MACD, RSI). El ML real, si llega, es de la fase 3.
+2. La simulacion y el backtest usan el mismo motor: la estrategia decide una vez por vela cerrada de 4h (configurable en `TradingDecision:Timeframe`); el stop-loss y el take-profit se vigilan en cada vuelta del bucle (cada 60 s) en vivo, y con el minimo y el maximo de cada vela en el backtest. Una simulacion nueva o reanudada no opera sobre una vela que cerro hace mas de 15 minutos (`TradingDecision:MaxDecisionDelayMinutes`): espera al siguiente cierre de vela, que con 4h puede tardar hasta 4 horas. Asi opera al mismo precio que usaria el backtest.
+3. Se modelan comisiones (las del exchange) y slippage (0,05 %), pero no la latencia ni la profundidad del libro.
+4. Las velas vienen de la API publica de Binance; hasta el bloque 1.B no se guardan en una tabla comun, asi que el backtest las descarga en cada ejecucion.
 
 Por eso, aunque el score sea alto, se recomienda fase shadow antes de dinero real.
 

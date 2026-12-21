@@ -1,14 +1,12 @@
-using BTSPlatform.Application.Abstractions.MachineLearning;
 using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Application.Abstractions.Persistence;
 using BTSPlatform.Application.Abstractions.Providers;
-using BTSPlatform.Application.Abstractions.Trading;
+using BTSPlatform.Application.Abstractions.Time;
 using BTSPlatform.Application.Configuration;
 using BTSPlatform.Infrastructure.Configuration;
-using BTSPlatform.Infrastructure.Integrations.MachineLearning;
 using BTSPlatform.Infrastructure.Integrations.MarketData;
 using BTSPlatform.Infrastructure.Integrations.Providers;
-using BTSPlatform.Infrastructure.Integrations.Trading;
+using BTSPlatform.Infrastructure.Time;
 using BTSPlatform.Infrastructure.Services;
 using BTSPlatform.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
@@ -24,7 +22,6 @@ public static class DependencyInjection
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<ExternalProvidersOptions>(configuration.GetSection(ExternalProvidersOptions.SectionName));
-        services.Configure<MachineLearningOptions>(configuration.GetSection(MachineLearningOptions.SectionName));
         services.Configure<SimulationModeOptions>(configuration.GetSection(SimulationModeOptions.SectionName));
 
         // Validated at startup: a wrong value (e.g. 5.0 meaning 5 %) stops the API with a clear message.
@@ -40,6 +37,7 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(FeeOptions.SectionName))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<FeeOptions>, FeeOptionsValidator>();
+        services.AddSingleton<IValidateOptions<FeeOptions>, FeeExchangeValidator>();
         services.Configure<BacktestReadinessOptions>(options =>
         {
             configuration.GetSection(BacktestReadinessOptions.SectionName).Bind(options);
@@ -91,7 +89,6 @@ public static class DependencyInjection
         services.AddScoped<ITradingSimulationRepository, TradingSimulationRepository>();
         services.AddScoped<ITradeRepository, TradeRepository>();
         services.AddScoped<IPositionRepository, PositionRepository>();
-        services.AddScoped<IPredictionRepository, PredictionRepository>();
         services.AddScoped<ISignalRepository, SignalRepository>();
         services.AddScoped<IMarketDataRepository, MarketDataRepository>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
@@ -99,8 +96,6 @@ public static class DependencyInjection
         services.AddSingleton<StubMarketDataProvider>();
         services.AddSingleton<BinanceMarketDataProvider>();
         services.AddSingleton<CoinGeckoMarketDataProvider>();
-        services.AddSingleton<NoOpMachineLearningSignalProvider>();
-        services.AddSingleton<MarketMomentumMachineLearningSignalProvider>();
         services.AddSingleton<IMarketDataProvider>(serviceProvider =>
         {
             var options = serviceProvider.GetRequiredService<IOptions<ExternalProvidersOptions>>().Value;
@@ -116,31 +111,8 @@ public static class DependencyInjection
 
             return serviceProvider.GetRequiredService<StubMarketDataProvider>();
         });
-        services.AddSingleton<IMachineLearningSignalProvider>(serviceProvider =>
-        {
-            var options = serviceProvider.GetRequiredService<IOptions<MachineLearningOptions>>().Value;
-            return options.Provider.Equals("NoOp", StringComparison.OrdinalIgnoreCase)
-                ? serviceProvider.GetRequiredService<NoOpMachineLearningSignalProvider>()
-                : serviceProvider.GetRequiredService<MarketMomentumMachineLearningSignalProvider>();
-        });
-        services.AddScoped<ITradingDecisionEngine, IndicatorBasedTradingDecisionEngine>();
-        services.AddScoped<SimulationTradeExecutionGateway>();
-        services.AddScoped<PaperTradeExecutionGateway>();
-        services.AddScoped<BinanceTradeExecutionGateway>();
-        services.AddScoped<ITradeExecutionGateway>(serviceProvider =>
-        {
-            var simulationOptions = serviceProvider.GetRequiredService<IOptions<SimulationModeOptions>>().Value;
-            if (simulationOptions.Enabled)
-            {
-                return serviceProvider.GetRequiredService<SimulationTradeExecutionGateway>();
-            }
-
-            var options = serviceProvider.GetRequiredService<IOptions<TradingDecisionOptions>>().Value;
-            return options.ExecutionProvider.Equals("Binance", StringComparison.OrdinalIgnoreCase)
-                ? serviceProvider.GetRequiredService<BinanceTradeExecutionGateway>()
-                : serviceProvider.GetRequiredService<PaperTradeExecutionGateway>();
-        });
-        services.AddScoped<ITradingEngine, SimulatedTradingEngine>();
+        services.AddSingleton<ICandleFeed, BinanceCandleFeed>();
+        services.AddSingleton<IClock, SystemClock>();
         services.AddHostedService<SimulationRunnerService>();
 
         services.AddSingleton<IExchangeProvider, BinanceExchangeProvider>();

@@ -2,6 +2,7 @@ namespace BTSPlatform.Domain.ValueObjects;
 
 /// <summary>
 /// Risk rules for a simulation. All percentages are fractions (0.05 = 5 %).
+/// There is no buy cooldown: the strategy decides once per closed candle, so at most one buy per candle.
 /// </summary>
 public sealed record RiskLimits
 {
@@ -10,15 +11,13 @@ public sealed record RiskLimits
     public decimal StopLossPercent { get; }
     public decimal TakeProfitPercent { get; }
     public decimal MinOrderNotional { get; }
-    public TimeSpan BuyCooldown { get; }
 
     public RiskLimits(
         decimal orderSizeFraction,
         decimal maxExposureFraction,
         decimal stopLossPercent,
         decimal takeProfitPercent,
-        decimal minOrderNotional,
-        TimeSpan buyCooldown)
+        decimal minOrderNotional)
     {
         if (orderSizeFraction <= 0 || orderSizeFraction > 1)
         {
@@ -45,16 +44,10 @@ public sealed record RiskLimits
             throw new ArgumentOutOfRangeException(nameof(minOrderNotional), "Minimum order notional cannot be negative.");
         }
 
-        if (buyCooldown < TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(buyCooldown), "Buy cooldown cannot be negative.");
-        }
-
         OrderSizeFraction = orderSizeFraction;
         MaxExposureFraction = maxExposureFraction;
         StopLossPercent = stopLossPercent;
         TakeProfitPercent = takeProfitPercent;
         MinOrderNotional = minOrderNotional;
-        BuyCooldown = buyCooldown;
     }
 }

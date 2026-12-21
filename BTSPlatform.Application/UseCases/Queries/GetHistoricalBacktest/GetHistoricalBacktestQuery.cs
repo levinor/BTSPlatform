@@ -6,7 +6,7 @@ namespace BTSPlatform.Application.UseCases.Queries.GetHistoricalBacktest;
 /// <summary>
 /// Backtest parameters. Defaults mirror the live configuration defaults
 /// (TradingDecision and Risk sections); the API fills them from the active configuration.
-/// Percentages are fractions (0.05 = 5 %).
+/// Percentages are fractions (0.05 = 5 %). The timeframe is the simulation's.
 /// </summary>
 public sealed record GetHistoricalBacktestQuery(
     Guid TradingSimulationId,
@@ -27,5 +27,5 @@ public sealed record GetHistoricalBacktestQuery(
     decimal StopLossPercent = 0.02m,
     decimal TakeProfitPercent = 0.04m,
     decimal MinOrderNotional = 10m,
-    int BuyCooldownMinutes = 60,
+    int HistoryCandles = 200,
     int MaxCurvePoints = 250) : IQuery<HistoricalBacktestDto>;

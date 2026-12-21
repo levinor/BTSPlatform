@@ -1,33 +1,47 @@
+using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Application.Abstractions.Persistence;
 using BTSPlatform.Application.Abstractions.Providers;
+using BTSPlatform.Application.Abstractions.Time;
 using BTSPlatform.Application.Abstractions.Trading;
+using BTSPlatform.Application.Common;
+using BTSPlatform.Application.Configuration;
 using BTSPlatform.Application.Contracts;
 using BTSPlatform.Domain.Entities;
 using BTSPlatform.Domain.Enums;
 using BTSPlatform.Domain.ValueObjects;
+using Microsoft.Extensions.Options;
 
 namespace BTSPlatform.Application.Services;
 
 public sealed class TradingSimulationService : ITradingSimulationService
 {
     private readonly ITradingSimulationRepository _repository;
+    private readonly ITradeRepository _tradeRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IExchangeProviderRegistry _exchangeProviderRegistry;
-    private readonly ITradingEngine _tradingEngine;
-    private readonly ITradeExecutionGateway _tradeExecutionGateway;
+    private readonly IBroker _broker;
+    private readonly ICandleFeed _candleFeed;
+    private readonly IClock _clock;
+    private readonly TradingDecisionOptions _strategyOptions;
 
     public TradingSimulationService(
         ITradingSimulationRepository repository,
+        ITradeRepository tradeRepository,
         IUnitOfWork unitOfWork,
         IExchangeProviderRegistry exchangeProviderRegistry,
-        ITradingEngine tradingEngine,
-        ITradeExecutionGateway tradeExecutionGateway)
+        IBroker broker,
+        ICandleFeed candleFeed,
+        IClock clock,
+        IOptions<TradingDecisionOptions> strategyOptions)
     {
         _repository = repository;
+        _tradeRepository = tradeRepository;
         _unitOfWork = unitOfWork;
         _exchangeProviderRegistry = exchangeProviderRegistry;
-        _tradingEngine = tradingEngine;
-        _tradeExecutionGateway = tradeExecutionGateway;
+        _broker = broker;
+        _candleFeed = candleFeed;
+        _clock = clock;
+        _strategyOptions = strategyOptions.Value;
     }
 
     public async Task<SimulationDto> StartAsync(SimulationStartRequest request, CancellationToken cancellationToken)
@@ -35,16 +49,21 @@ public sealed class TradingSimulationService : ITradingSimulationService
         if (!string.IsNullOrWhiteSpace(request.PreferredExchange) &&
             _exchangeProviderRegistry.GetByName(request.PreferredExchange) is null)
         {
-            throw new InvalidOperationException($"Exchange provider '{request.PreferredExchange}' is not registered.");
+            throw new InvalidRequestException($"Exchange provider '{request.PreferredExchange}' is not registered.");
         }
 
-        var pair = TradingPair.FromSymbol(request.Symbol);
-        var simulation = TradingSimulation.Create(pair, request.InitialCapital, request.PreferredExchange);
+        var timeframe = _strategyOptions.ToTimeframe();
+        var simulation = InvalidRequestException.Validate(() => TradingSimulation.Create(
+            TradingPair.FromSymbol(request.Symbol),
+            request.InitialCapital,
+            request.PreferredExchange,
+            timeframe));
+
+        // Starts running right away; the background runner picks it up on its next tick.
+        simulation.MarkRunning();
 
         await _repository.AddAsync(simulation, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        await _tradingEngine.StartAsync(simulation, cancellationToken);
 
         return ToDto(simulation);
     }
@@ -107,8 +126,16 @@ public sealed class TradingSimulationService : ITradingSimulationService
             return null;
         }
 
-        await _tradeExecutionGateway.CloseOpenPositionsAsync(simulation, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        if (simulation.OpenPositions.Count > 0)
+        {
+            var price = await _candleFeed.GetLatestPriceAsync(simulation.Pair, cancellationToken);
+            var trade = await _broker.SellAllAsync(simulation, new Price(price), _clock.UtcNow, cancellationToken);
+            if (trade is not null)
+            {
+                await _tradeRepository.AddAsync(trade, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+        }
 
         return ToDto(simulation);
     }

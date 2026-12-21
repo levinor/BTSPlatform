@@ -1,4 +1,8 @@
 using BTSPlatform.Application.Abstractions.Trading;
+using BTSPlatform.Application.Configuration;
+using BTSPlatform.Application.Trading;
+using BTSPlatform.Domain.Strategies;
+using Microsoft.Extensions.Options;
 using BTSPlatform.Application.Services;
 using BTSPlatform.Application.Common.CQRS;
 using BTSPlatform.Application.Contracts;
@@ -21,6 +25,15 @@ public static class DependencyInjection
         services.AddScoped<IQueryDispatcher, QueryDispatcher>();
 
         services.AddScoped<IFeeScheduleProvider, ExchangeFeeScheduleProvider>();
+        services.AddScoped<IBroker, SimulatedBroker>();
+        services.AddScoped<TradingCycleEngine>();
+        services.AddScoped<ILiveTradingCycle, LiveTradingCycle>();
+
+        // Live strategy, built from the validated "TradingDecision" settings.
+        services.AddSingleton<IStrategy>(serviceProvider =>
+            new IndicatorScoreStrategy(serviceProvider
+                .GetRequiredService<IOptions<TradingDecisionOptions>>().Value
+                .ToStrategySettings()));
 
         services.AddScoped<IQueryHandler<GetOpenPositionsQuery, IReadOnlyCollection<PositionDto>>, GetOpenPositionsQueryHandler>();
         services.AddScoped<IQueryHandler<GetTradeHistoryQuery, IReadOnlyCollection<TradeDto>>, GetTradeHistoryQueryHandler>();

@@ -1,5 +1,6 @@
 using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Application.Abstractions.Persistence;
+using BTSPlatform.Application.Common;
 using BTSPlatform.Application.Common.CQRS;
 using BTSPlatform.Application.Contracts;
 using BTSPlatform.Domain.Enums;
@@ -26,17 +27,17 @@ public sealed class GetSignalPerformanceQueryHandler : IQueryHandler<GetSignalPe
     {
         if (query.Limit <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(query.Limit), "Limit must be greater than zero.");
+            throw new InvalidRequestException("Limit must be greater than zero.");
         }
 
         if (query.LookaheadMinutes <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(query.LookaheadMinutes), "LookaheadMinutes must be greater than zero.");
+            throw new InvalidRequestException("LookaheadMinutes must be greater than zero.");
         }
 
         if (query.HoldTolerancePercent < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(query.HoldTolerancePercent), "HoldTolerancePercent must be zero or greater.");
+            throw new InvalidRequestException("HoldTolerancePercent must be zero or greater.");
         }
 
         var simulation = await _simulationRepository.GetByIdAsync(query.TradingSimulationId, cancellationToken);

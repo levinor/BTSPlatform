@@ -1,4 +1,6 @@
+using BTSPlatform.Application.Common;
 using BTSPlatform.Application.Configuration;
+using BTSPlatform.Application.Services;
 using BTSPlatform.Application.UseCases.Queries.GetHistoricalBacktest;
 using BTSPlatform.Domain.Entities;
 using BTSPlatform.Domain.ValueObjects;
@@ -16,14 +18,19 @@ public sealed class HistoricalBacktestTests
         Func<Guid, GetHistoricalBacktestQuery>? queryFactory = null)
     {
         var simulation = TradingSimulation.Create(TradingPair.FromSymbol("BTCUSDT"), Capital, null);
+        var candles = FakeCandleFeed.FromCloses(closes, simulation.Timeframe);
+        var clock = new FakeClock(simulation.Timeframe.CloseTimeOf(candles[^1].OpenTimeUtc));
+        var feeProvider = new FixedFeeScheduleProvider(fees);
         var handler = new GetHistoricalBacktestQueryHandler(
             new FakeSimulationRepository(simulation),
-            new FakeMarketDataProvider(closes),
-            new FixedFeeScheduleProvider(fees),
+            new FakeCandleFeed(candles, simulation.Timeframe, clock),
+            clock,
+            new SimulatedBroker(feeProvider),
+            feeProvider,
             Options.Create(new BacktestReadinessOptions()));
 
         var query = queryFactory?.Invoke(simulation.Id)
-            ?? new GetHistoricalBacktestQuery(simulation.Id, LookaheadMinutes: 60);
+            ?? new GetHistoricalBacktestQuery(simulation.Id, FromUtc: FakeCandleFeed.Start, LookaheadMinutes: 240);
 
         return await handler.HandleAsync(query, CancellationToken.None);
     }
@@ -81,26 +88,35 @@ public sealed class HistoricalBacktestTests
     }
 
     [Fact]
-    public async Task One_buy_per_candle_at_most()
+    public async Task The_strategy_decides_once_per_evaluated_candle()
     {
-        var result = await RunAsync(Wave(240), FeeSchedule.None, id => new GetHistoricalBacktestQuery(
-            id,
-            LookaheadMinutes: 60,
-            BuyCooldownMinutes: 180));
+        var result = await RunAsync(Wave(240), FeeSchedule.None);
 
-        var unlimited = await RunAsync(Wave(240), FeeSchedule.None, id => new GetHistoricalBacktestQuery(
-            id,
-            LookaheadMinutes: 60,
-            BuyCooldownMinutes: 0));
+        // One decision per closed candle: never more buys than candles, and every decision is counted.
+        Assert.True(result.ExecutedBuys <= result.TotalCandles);
+        Assert.Equal(result.TotalCandles, result.BuySignals + result.SellSignals + result.HoldSignals);
+    }
 
-        Assert.True(result.ExecutedBuys <= unlimited.ExecutedBuys);
-        Assert.True(result.ExecutedBuys <= 240 / 3 + 1);
+    [Fact]
+    public async Task A_candle_that_closes_after_ToUtc_is_not_part_of_the_backtest()
+    {
+        var fourHours = TimeSpan.FromHours(4);
+        var candle150Close = FakeCandleFeed.Start + fourHours * 151;
+
+        var atClose = await RunAsync(Wave(240), FeeSchedule.None, id =>
+            new GetHistoricalBacktestQuery(id, FromUtc: FakeCandleFeed.Start, ToUtc: candle150Close, LookaheadMinutes: 240));
+        var midNextCandle = await RunAsync(Wave(240), FeeSchedule.None, id =>
+            new GetHistoricalBacktestQuery(id, FromUtc: FakeCandleFeed.Start, ToUtc: candle150Close.AddHours(2), LookaheadMinutes: 240));
+
+        Assert.Equal(atClose.TotalCandles, midNextCandle.TotalCandles);
+        Assert.Equal(atClose.FinalEquity, midNextCandle.FinalEquity);
+        Assert.Equal(atClose.ExecutedBuys + atClose.ExecutedSells, midNextCandle.ExecutedBuys + midNextCandle.ExecutedSells);
     }
 
     [Fact]
     public async Task Invalid_risk_percentages_are_rejected()
     {
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            RunAsync(Wave(120), FeeSchedule.None, id => new GetHistoricalBacktestQuery(id, StopLossPercent: 5.0m)));
+        await Assert.ThrowsAsync<InvalidRequestException>(() =>
+            RunAsync(Wave(120), FeeSchedule.None, id => new GetHistoricalBacktestQuery(id, FromUtc: FakeCandleFeed.Start, StopLossPercent: 5.0m)));
     }
 }
