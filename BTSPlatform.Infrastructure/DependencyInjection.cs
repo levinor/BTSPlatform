@@ -25,8 +25,21 @@ public static class DependencyInjection
     {
         services.Configure<ExternalProvidersOptions>(configuration.GetSection(ExternalProvidersOptions.SectionName));
         services.Configure<MachineLearningOptions>(configuration.GetSection(MachineLearningOptions.SectionName));
-        services.Configure<TradingDecisionOptions>(configuration.GetSection(TradingDecisionOptions.SectionName));
         services.Configure<SimulationModeOptions>(configuration.GetSection(SimulationModeOptions.SectionName));
+
+        // Validated at startup: a wrong value (e.g. 5.0 meaning 5 %) stops the API with a clear message.
+        services.AddOptions<TradingDecisionOptions>()
+            .Bind(configuration.GetSection(TradingDecisionOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<TradingDecisionOptions>, TradingDecisionOptionsValidator>();
+        services.AddOptions<RiskOptions>()
+            .Bind(configuration.GetSection(RiskOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<RiskOptions>, RiskOptionsValidator>();
+        services.AddOptions<FeeOptions>()
+            .Bind(configuration.GetSection(FeeOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<FeeOptions>, FeeOptionsValidator>();
         services.Configure<BacktestReadinessOptions>(options =>
         {
             configuration.GetSection(BacktestReadinessOptions.SectionName).Bind(options);

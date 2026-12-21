@@ -1,4 +1,5 @@
 using BTSPlatform.Application.Abstractions.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace BTSPlatform.Infrastructure.Persistence;
 
@@ -13,6 +14,14 @@ public sealed class EfUnitOfWork : IUnitOfWork
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new ConcurrencyConflictException(
+                "The simulation was modified by another operation. Nothing was saved; reload and retry.", ex);
+        }
     }
 }

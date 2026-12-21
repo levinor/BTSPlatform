@@ -7,4 +7,5 @@ public sealed record TradeDto(
     decimal Amount,
     decimal Price,
     DateTime Timestamp,
-    TradeStatusDto Status);
+    TradeStatusDto Status,
+    decimal Fee);

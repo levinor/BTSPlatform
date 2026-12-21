@@ -101,11 +101,15 @@ Query params principales:
 - `fromUtc`, `toUtc` (ISO 8601)
 - `lookaheadMinutes`
 - `holdTolerancePercent`
-- `defaultOrderSize`
-- `maxPositionSize`
-- `stopLossPercent`
-- `takeProfitPercent`
+- `orderSizeFraction` (fraccion del capital por compra, p. ej. `0.25` = 25 %)
+- `maxExposureFraction` (fraccion maxima del capital invertida en BTC, p. ej. `1.0` = 100 %)
+- `stopLossPercent`, `takeProfitPercent` (fracciones: `0.05` = 5 %)
 - `maxCurvePoints`
+
+Los parametros que no se envian toman el valor de la configuracion activa (secciones `TradingDecision` y `Risk`),
+asi que por defecto el backtest usa exactamente la misma configuracion que la simulacion en vivo.
+El resultado incluye comisiones y slippage (`totalFeesPaid`) y se compara con comprar y mantener
+(`buyAndHoldReturn`, `excessReturn` = retorno de la estrategia − retorno de comprar y mantener).
 
 ## 7. Como interpretar los resultados
 

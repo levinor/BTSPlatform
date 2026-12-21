@@ -2,34 +2,41 @@ using BTSPlatform.Application.Abstractions.MachineLearning;
 using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Application.Abstractions.Persistence;
 using BTSPlatform.Application.Abstractions.Trading;
+using BTSPlatform.Application.Configuration;
 using BTSPlatform.Domain.Entities;
 using BTSPlatform.Domain.Enums;
+using BTSPlatform.Domain.Indicators;
+using BTSPlatform.Domain.Services;
+using BTSPlatform.Domain.ValueObjects;
 using BTSPlatform.Infrastructure.Configuration;
-using BTSPlatform.Infrastructure.Integrations.Trading.Indicators;
 using Microsoft.Extensions.Options;
 
 namespace BTSPlatform.Infrastructure.Integrations.Trading;
 
+/// <summary>
+/// Generates a BUY/SELL/HOLD signal. The simulation must be loaded with its open positions
+/// (<see cref="ITradingSimulationRepository.GetForTradingAsync"/>).
+/// </summary>
 public sealed class IndicatorBasedTradingDecisionEngine : ITradingDecisionEngine
 {
     private readonly IMarketDataProvider _marketDataProvider;
     private readonly IMachineLearningSignalProvider _machineLearningSignalProvider;
     private readonly IPredictionRepository _predictionRepository;
-    private readonly IPositionRepository _positionRepository;
     private readonly TradingDecisionOptions _options;
+    private readonly RiskLimits _riskLimits;
 
     public IndicatorBasedTradingDecisionEngine(
         IMarketDataProvider marketDataProvider,
         IMachineLearningSignalProvider machineLearningSignalProvider,
         IPredictionRepository predictionRepository,
-        IPositionRepository positionRepository,
-        IOptions<TradingDecisionOptions> options)
+        IOptions<TradingDecisionOptions> options,
+        IOptions<RiskOptions> riskOptions)
     {
         _marketDataProvider = marketDataProvider;
         _machineLearningSignalProvider = machineLearningSignalProvider;
         _predictionRepository = predictionRepository;
-        _positionRepository = positionRepository;
         _options = options.Value;
+        _riskLimits = riskOptions.Value.ToRiskLimits();
     }
 
     public async Task<Signal> GenerateSignalAsync(TradingSimulation simulation, CancellationToken cancellationToken)
@@ -55,12 +62,14 @@ public sealed class IndicatorBasedTradingDecisionEngine : ITradingDecisionEngine
             closes.Add(currentPrice);
         }
 
-        var openPositions = await _positionRepository.ListOpenBySimulationAsync(simulation.Id, cancellationToken);
-        var openExposure = openPositions.Sum(x => x.Amount.Value);
-
-        if (ApplyRiskHardStops(simulation.Id, openPositions, currentPrice, out var riskSignal))
+        var marketPrice = new Price(currentPrice);
+        var protectiveExit = RiskPolicy.EvaluateProtectiveExit(simulation, marketPrice, _riskLimits);
+        if (protectiveExit != ProtectiveExit.None)
         {
-            return riskSignal;
+            var exitReason = protectiveExit == ProtectiveExit.StopLoss
+                ? "Stop-loss threshold reached."
+                : "Take-profit threshold reached.";
+            return Signal.Create(simulation.Id, SignalType.Sell, exitReason, now);
         }
 
         var minimumCandles = Math.Max(_options.EmaSlowPeriod + _options.MacdSignalPeriod, _options.RsiPeriod + 1);
@@ -141,12 +150,17 @@ public sealed class IndicatorBasedTradingDecisionEngine : ITradingDecisionEngine
             signalType = SignalType.Sell;
         }
 
-        if (signalType == SignalType.Buy && openExposure + _options.DefaultOrderSize > _options.MaxPositionSize)
+        if (signalType == SignalType.Buy && !simulation.CanBuyAt(now, _riskLimits.BuyCooldown))
         {
-            return Signal.Create(simulation.Id, SignalType.Hold, "Buy blocked by max position size rule.", now);
+            return Signal.Create(simulation.Id, SignalType.Hold, "Buy blocked: one buy per candle (cooldown active).", now);
         }
 
-        if (signalType == SignalType.Sell && openPositions.Count == 0)
+        if (signalType == SignalType.Buy && RiskPolicy.CalculateBuyBudget(simulation, marketPrice, _riskLimits) <= 0)
+        {
+            return Signal.Create(simulation.Id, SignalType.Hold, "Buy blocked: no cash available or max exposure reached.", now);
+        }
+
+        if (signalType == SignalType.Sell && simulation.OpenPositions.Count == 0)
         {
             return Signal.Create(simulation.Id, SignalType.Hold, "Sell blocked: no open position.", now);
         }
@@ -156,45 +170,5 @@ public sealed class IndicatorBasedTradingDecisionEngine : ITradingDecisionEngine
             : string.Join("; ", reasons) + $". Score={score}.";
 
         return Signal.Create(simulation.Id, signalType, reason, now);
-    }
-
-    private bool ApplyRiskHardStops(
-        Guid simulationId,
-        IReadOnlyCollection<Position> openPositions,
-        decimal currentPrice,
-        out Signal signal)
-    {
-        signal = null!;
-
-        if (openPositions.Count == 0)
-        {
-            return false;
-        }
-
-        var weightedOpenNotional = openPositions.Sum(x => x.OpenPrice.Value * x.Amount.Value);
-        var totalAmount = openPositions.Sum(x => x.Amount.Value);
-        if (totalAmount <= 0)
-        {
-            return false;
-        }
-
-        var averageOpenPrice = weightedOpenNotional / totalAmount;
-        var stopLossPrice = averageOpenPrice * (1 - _options.StopLossPercent);
-        var takeProfitPrice = averageOpenPrice * (1 + _options.TakeProfitPercent);
-        var now = DateTime.UtcNow;
-
-        if (currentPrice <= stopLossPrice)
-        {
-            signal = Signal.Create(simulationId, SignalType.Sell, "Stop-loss threshold reached.", now);
-            return true;
-        }
-
-        if (currentPrice >= takeProfitPrice)
-        {
-            signal = Signal.Create(simulationId, SignalType.Sell, "Take-profit threshold reached.", now);
-            return true;
-        }
-
-        return false;
     }
 }

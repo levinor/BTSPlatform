@@ -1,4 +1,5 @@
 using BTSPlatform.Application.Common.CQRS;
+using BTSPlatform.Application.Configuration;
 using BTSPlatform.Application.Contracts;
 using BTSPlatform.Application.UseCases.Queries.GetHistoricalBacktest;
 using BTSPlatform.Application.UseCases.Queries.GetSignalPerformance;
@@ -7,6 +8,8 @@ using BTSPlatform.Application.UseCases.Queries.GetMarketData;
 using BTSPlatform.Application.UseCases.Queries.GetOpenPositions;
 using BTSPlatform.Application.UseCases.Queries.GetSignals;
 using BTSPlatform.Application.UseCases.Queries.GetTradeHistory;
+using BTSPlatform.Infrastructure.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace BTSPlatform.API.Endpoints;
 
@@ -76,8 +79,15 @@ public static class TradingDataEndpoints
         CancellationToken cancellationToken)
     {
         var query = new CalculatePortfolioStatsQuery(id, currentMarketPrice);
-        var stats = await queryDispatcher.DispatchAsync<CalculatePortfolioStatsQuery, PortfolioStatsDto>(query, cancellationToken);
-        return Results.Ok(stats);
+        try
+        {
+            var stats = await queryDispatcher.DispatchAsync<CalculatePortfolioStatsQuery, PortfolioStatsDto>(query, cancellationToken);
+            return Results.Ok(stats);
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound();
+        }
     }
 
     private static async Task<IResult> GetSignals(
@@ -135,31 +145,39 @@ public static class TradingDataEndpoints
         decimal? rsiOverbought,
         int? buyScoreThreshold,
         int? sellScoreThreshold,
-        decimal? defaultOrderSize,
-        decimal? maxPositionSize,
+        decimal? orderSizeFraction,
+        decimal? maxExposureFraction,
         decimal? stopLossPercent,
         decimal? takeProfitPercent,
         int? maxCurvePoints,
+        IOptions<TradingDecisionOptions> strategyOptions,
+        IOptions<RiskOptions> riskOptions,
         CancellationToken cancellationToken)
     {
+        // Unless overridden, the backtest uses exactly the live configuration.
+        var strategy = strategyOptions.Value;
+        var risk = riskOptions.Value;
+
         var query = new GetHistoricalBacktestQuery(
             id,
             fromUtc,
             toUtc,
             lookaheadMinutes ?? 240,
             holdTolerancePercent ?? 0.005m,
-            rsiPeriod ?? 14,
-            emaFastPeriod ?? 12,
-            emaSlowPeriod ?? 26,
-            macdSignalPeriod ?? 9,
-            rsiOversold ?? 30m,
-            rsiOverbought ?? 70m,
-            buyScoreThreshold ?? 2,
-            sellScoreThreshold ?? -2,
-            defaultOrderSize ?? 0.1m,
-            maxPositionSize ?? 1.0m,
-            stopLossPercent ?? 0.02m,
-            takeProfitPercent ?? 0.04m,
+            rsiPeriod ?? strategy.RsiPeriod,
+            emaFastPeriod ?? strategy.EmaFastPeriod,
+            emaSlowPeriod ?? strategy.EmaSlowPeriod,
+            macdSignalPeriod ?? strategy.MacdSignalPeriod,
+            rsiOversold ?? strategy.RsiOversold,
+            rsiOverbought ?? strategy.RsiOverbought,
+            buyScoreThreshold ?? strategy.BuyScoreThreshold,
+            sellScoreThreshold ?? strategy.SellScoreThreshold,
+            orderSizeFraction ?? risk.OrderSizeFraction,
+            maxExposureFraction ?? risk.MaxExposureFraction,
+            stopLossPercent ?? risk.StopLossPercent,
+            takeProfitPercent ?? risk.TakeProfitPercent,
+            risk.MinOrderNotional,
+            risk.BuyCooldownMinutes,
             maxCurvePoints ?? 250);
 
         var report = await queryDispatcher.DispatchAsync<GetHistoricalBacktestQuery, HistoricalBacktestDto>(query, cancellationToken);

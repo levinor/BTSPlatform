@@ -77,6 +77,14 @@ namespace BTSPlatform.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 8)
                         .HasColumnType("numeric(18,8)");
 
+                    b.Property<decimal>("EntryFee")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
+
+                    b.Property<decimal>("ExitFee")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
+
                     b.Property<decimal>("OpenPrice")
                         .HasPrecision(18, 8)
                         .HasColumnType("numeric(18,8)");
@@ -164,6 +172,10 @@ namespace BTSPlatform.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 8)
                         .HasColumnType("numeric(18,8)");
 
+                    b.Property<decimal>("Fee")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
+
                     b.Property<decimal>("Price")
                         .HasPrecision(18, 8)
                         .HasColumnType("numeric(18,8)");
@@ -196,12 +208,23 @@ namespace BTSPlatform.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal>("CashBalance")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
+
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("FeesPaid")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
 
                     b.Property<decimal>("InitialCapital")
                         .HasPrecision(18, 8)
                         .HasColumnType("numeric(18,8)");
+
+                    b.Property<DateTime?>("LastBuyUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PreferredExchange")
                         .HasMaxLength(32)
@@ -211,6 +234,10 @@ namespace BTSPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.ComplexProperty<Dictionary<string, object>>("Pair", "BTSPlatform.Domain.Entities.TradingSimulation.Pair#TradingPair", b1 =>

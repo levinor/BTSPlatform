@@ -52,22 +52,48 @@ public sealed class SimulationRunnerService : BackgroundService
 
     private async Task ProcessRunningSimulationsAsync(CancellationToken cancellationToken)
     {
-        using var scope = _scopeFactory.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<ITradingSimulationRepository>();
-        var tradingEngine = scope.ServiceProvider.GetRequiredService<ITradingEngine>();
-        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        IReadOnlyCollection<Guid> runningSimulationIds;
+        using (var listScope = _scopeFactory.CreateScope())
+        {
+            var repository = listScope.ServiceProvider.GetRequiredService<ITradingSimulationRepository>();
+            runningSimulationIds = await repository.ListIdsByStatusAsync(SimulationStatus.Running, cancellationToken);
+        }
 
-        var runningSimulations = await repository.ListByStatusAsync(SimulationStatus.Running, cancellationToken);
-        foreach (var simulation in runningSimulations)
+        foreach (var simulationId in runningSimulationIds)
         {
             try
             {
-                await tradingEngine.ExecuteCycleAsync(simulation, cancellationToken);
+                await ProcessSimulationAsync(simulationId, cancellationToken);
+            }
+            catch (ConcurrencyConflictException)
+            {
+                _logger.LogInformation(
+                    "Simulation {SimulationId} was changed by another operation during the cycle; cycle discarded, it will run again on the next interval.",
+                    simulationId);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Simulation {SimulationId} cycle failed. The runner will retry on the next interval.", simulation.Id);
+                _logger.LogWarning(ex, "Simulation {SimulationId} cycle failed. The runner will retry on the next interval.", simulationId);
             }
         }
+    }
+
+    /// <summary>
+    /// One scope (and DbContext) per simulation, so a failed cycle never leaks
+    /// half-applied changes into another simulation's save.
+    /// </summary>
+    private async Task ProcessSimulationAsync(Guid simulationId, CancellationToken cancellationToken)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ITradingSimulationRepository>();
+        var tradingEngine = scope.ServiceProvider.GetRequiredService<ITradingEngine>();
+
+        var simulation = await repository.GetForTradingAsync(simulationId, cancellationToken);
+        if (simulation is null)
+        {
+            return;
+        }
+
+        await tradingEngine.ExecuteCycleAsync(simulation, cancellationToken);
     }
 }
