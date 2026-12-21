@@ -1,5 +1,6 @@
 using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Application.Abstractions.Persistence;
+using BTSPlatform.Application.Common;
 using BTSPlatform.Application.Common.CQRS;
 using BTSPlatform.Application.Contracts;
 using BTSPlatform.Domain.Enums;
@@ -9,21 +10,21 @@ namespace BTSPlatform.Application.UseCases.Queries.CalculatePortfolioStats;
 public sealed class CalculatePortfolioStatsQueryHandler : IQueryHandler<CalculatePortfolioStatsQuery, PortfolioStatsDto>
 {
     private readonly ITradingSimulationRepository _simulationRepository;
-    private readonly IMarketDataProvider _marketDataProvider;
+    private readonly ICandleFeed _candleFeed;
 
     public CalculatePortfolioStatsQueryHandler(
         ITradingSimulationRepository simulationRepository,
-        IMarketDataProvider marketDataProvider)
+        ICandleFeed candleFeed)
     {
         _simulationRepository = simulationRepository;
-        _marketDataProvider = marketDataProvider;
+        _candleFeed = candleFeed;
     }
 
     public async Task<PortfolioStatsDto> HandleAsync(CalculatePortfolioStatsQuery query, CancellationToken cancellationToken)
     {
         if (query.CurrentMarketPrice is decimal requestedPrice && requestedPrice <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(query.CurrentMarketPrice), "CurrentMarketPrice must be greater than zero.");
+            throw new InvalidRequestException("CurrentMarketPrice must be greater than zero.");
         }
 
         // Cash and positions come from one snapshot: reading them separately could mix pre-trade cash
@@ -36,10 +37,11 @@ public sealed class CalculatePortfolioStatsQueryHandler : IQueryHandler<Calculat
         var open = positions.Where(x => x.Status == PositionStatus.Open).ToArray();
 
         // The market price only matters with open positions; when flat, stats work even if market data is down.
+        // Default: the same price source the live cycle trades at (an explicit price in the request wins).
         var marketPrice = query.CurrentMarketPrice
             ?? (open.Length == 0
                 ? 0m
-                : await _marketDataProvider.GetLatestPriceAsync(simulation.Pair.ToString(), cancellationToken));
+                : await _candleFeed.GetLatestPriceAsync(simulation.Pair, cancellationToken));
 
         // Net of fees: closed lots already include both fees; open lots carry their cost basis (entry fee included).
         var realizedPnl = closed.Sum(x => x.ProfitLoss);

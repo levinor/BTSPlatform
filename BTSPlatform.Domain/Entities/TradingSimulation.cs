@@ -13,7 +13,6 @@ public sealed class TradingSimulation
 {
     private readonly List<Trade> _trades = [];
     private readonly List<Position> _positions = [];
-    private readonly List<Prediction> _predictions = [];
     private readonly List<Signal> _signals = [];
     private readonly List<MarketData> _marketData = [];
 
@@ -26,14 +25,19 @@ public sealed class TradingSimulation
     public decimal InitialCapital { get; private set; }
     public decimal CashBalance { get; private set; }
     public decimal FeesPaid { get; private set; }
-    public DateTime? LastBuyUtc { get; private set; }
+
+    /// <summary>Candle duration the strategy decides on.</summary>
+    public Timeframe Timeframe { get; private set; } = Timeframe.FourHours;
+
+    /// <summary>Open time of the last closed candle the strategy decided on (null before the first decision).</summary>
+    public DateTime? LastDecisionCandleUtc { get; private set; }
+
     public string? PreferredExchange { get; private set; }
     public SimulationStatus Status { get; private set; }
     public DateTime CreatedUtc { get; private set; }
     public DateTime? StartedUtc { get; private set; }
     public IReadOnlyCollection<Trade> Trades => _trades;
     public IReadOnlyCollection<Position> Positions => _positions;
-    public IReadOnlyCollection<Prediction> Predictions => _predictions;
     public IReadOnlyCollection<Signal> Signals => _signals;
     public IReadOnlyCollection<MarketData> MarketDataPoints => _marketData;
 
@@ -53,7 +57,11 @@ public sealed class TradingSimulation
         }
     }
 
-    public static TradingSimulation Create(TradingPair pair, decimal initialCapital, string? preferredExchange)
+    public static TradingSimulation Create(
+        TradingPair pair,
+        decimal initialCapital,
+        string? preferredExchange,
+        Timeframe? timeframe = null)
     {
         if (initialCapital <= 0)
         {
@@ -67,6 +75,7 @@ public sealed class TradingSimulation
             InitialCapital = initialCapital,
             CashBalance = initialCapital,
             FeesPaid = 0m,
+            Timeframe = timeframe ?? Timeframe.FourHours,
             PreferredExchange = string.IsNullOrWhiteSpace(preferredExchange) ? null : preferredExchange,
             Status = SimulationStatus.Pending,
             CreatedUtc = DateTime.UtcNow
@@ -94,8 +103,22 @@ public sealed class TradingSimulation
         return value;
     }
 
-    public bool CanBuyAt(DateTime nowUtc, TimeSpan cooldown) =>
-        LastBuyUtc is not DateTime lastBuy || nowUtc - lastBuy >= cooldown;
+    /// <summary>
+    /// Claims the decision for the closed candle that opened at <paramref name="candleOpenUtc"/>.
+    /// Returns false when that candle (or a later one) was already decided on, so the strategy
+    /// never acts twice on the same candle, however often the cycle runs.
+    /// </summary>
+    public bool TryBeginDecision(DateTime candleOpenUtc)
+    {
+        var openUtc = DateTime.SpecifyKind(candleOpenUtc, DateTimeKind.Utc);
+        if (LastDecisionCandleUtc is DateTime last && openUtc <= last)
+        {
+            return false;
+        }
+
+        LastDecisionCandleUtc = openUtc;
+        return true;
+    }
 
     /// <summary>
     /// Spends up to <paramref name="quoteBudget"/> (fee included) to open a new long lot.
@@ -144,7 +167,6 @@ public sealed class TradingSimulation
 
         CashBalance -= notional + fee;
         FeesPaid += fee;
-        LastBuyUtc = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
         _positions.Add(position);
         _trades.Add(trade);
 
@@ -210,11 +232,6 @@ public sealed class TradingSimulation
     public void MarkFailed()
     {
         Status = SimulationStatus.Failed;
-    }
-
-    public void AddPrediction(Prediction prediction)
-    {
-        _predictions.Add(prediction);
     }
 
     public void AddSignal(Signal signal)

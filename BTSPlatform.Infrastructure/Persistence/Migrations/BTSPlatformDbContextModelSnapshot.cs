@@ -108,33 +108,6 @@ namespace BTSPlatform.Infrastructure.Persistence.Migrations
                     b.ToTable("positions", "bts");
                 });
 
-            modelBuilder.Entity("BTSPlatform.Domain.Entities.Prediction", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal>("Confidence")
-                        .HasPrecision(5, 4)
-                        .HasColumnType("numeric(5,4)");
-
-                    b.Property<int>("PredictedDirection")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime>("Timestamp")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("TradingSimulationId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Timestamp");
-
-                    b.HasIndex("TradingSimulationId", "Timestamp");
-
-                    b.ToTable("predictions", "bts");
-                });
-
             modelBuilder.Entity("BTSPlatform.Domain.Entities.Signal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -223,7 +196,7 @@ namespace BTSPlatform.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 8)
                         .HasColumnType("numeric(18,8)");
 
-                    b.Property<DateTime?>("LastBuyUtc")
+                    b.Property<DateTime?>("LastDecisionCandleUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PreferredExchange")
@@ -235,6 +208,11 @@ namespace BTSPlatform.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Timeframe")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
@@ -286,17 +264,6 @@ namespace BTSPlatform.Infrastructure.Persistence.Migrations
                     b.Navigation("TradingSimulation");
                 });
 
-            modelBuilder.Entity("BTSPlatform.Domain.Entities.Prediction", b =>
-                {
-                    b.HasOne("BTSPlatform.Domain.Entities.TradingSimulation", "TradingSimulation")
-                        .WithMany("Predictions")
-                        .HasForeignKey("TradingSimulationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("TradingSimulation");
-                });
-
             modelBuilder.Entity("BTSPlatform.Domain.Entities.Signal", b =>
                 {
                     b.HasOne("BTSPlatform.Domain.Entities.TradingSimulation", "TradingSimulation")
@@ -324,8 +291,6 @@ namespace BTSPlatform.Infrastructure.Persistence.Migrations
                     b.Navigation("MarketDataPoints");
 
                     b.Navigation("Positions");
-
-                    b.Navigation("Predictions");
 
                     b.Navigation("Signals");
 

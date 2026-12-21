@@ -22,16 +22,12 @@ public sealed class RiskOptions
     /// <summary>Buys below this quote amount are skipped (exchanges reject dust orders).</summary>
     public decimal MinOrderNotional { get; init; } = 10m;
 
-    /// <summary>Minimum time between two buys; 60 = at most one buy per hourly candle.</summary>
-    public int BuyCooldownMinutes { get; init; } = 60;
-
     public RiskLimits ToRiskLimits() => new(
         OrderSizeFraction,
         MaxExposureFraction,
         StopLossPercent,
         TakeProfitPercent,
-        MinOrderNotional,
-        TimeSpan.FromMinutes(BuyCooldownMinutes));
+        MinOrderNotional);
 }
 
 /// <summary>Fails application startup when risk settings are out of range, reusing the domain rules.</summary>

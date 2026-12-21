@@ -1,4 +1,5 @@
 using BTSPlatform.Domain.Entities;
+using BTSPlatform.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -16,7 +17,14 @@ public sealed class TradingSimulationConfiguration : IEntityTypeConfiguration<Tr
         builder.Property(x => x.InitialCapital).HasPrecision(18, 8).IsRequired();
         builder.Property(x => x.CashBalance).HasPrecision(18, 8).IsRequired();
         builder.Property(x => x.FeesPaid).HasPrecision(18, 8).IsRequired();
-        builder.Property(x => x.LastBuyUtc);
+        builder.Property(x => x.Timeframe)
+            .HasConversion(x => x.Code, x => Timeframe.Parse(x))
+            .HasMaxLength(8)
+            .IsRequired();
+        builder.Property(x => x.LastDecisionCandleUtc)
+            .HasConversion(
+                v => v,
+                v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : v);
         builder.Property<int>(BTSPlatformDbContext.VersionProperty)
             .IsConcurrencyToken()
             .IsRequired();
@@ -52,11 +60,6 @@ public sealed class TradingSimulationConfiguration : IEntityTypeConfiguration<Tr
         builder.Metadata.FindNavigation(nameof(TradingSimulation.Positions))!
             .SetPropertyAccessMode(PropertyAccessMode.Field);
 
-        builder.Metadata.FindNavigation(nameof(TradingSimulation.Predictions))!
-            .SetField("_predictions");
-        builder.Metadata.FindNavigation(nameof(TradingSimulation.Predictions))!
-            .SetPropertyAccessMode(PropertyAccessMode.Field);
-
         builder.Metadata.FindNavigation(nameof(TradingSimulation.Signals))!
             .SetField("_signals");
         builder.Metadata.FindNavigation(nameof(TradingSimulation.Signals))!
@@ -73,11 +76,6 @@ public sealed class TradingSimulationConfiguration : IEntityTypeConfiguration<Tr
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasMany(x => x.Positions)
-            .WithOne(x => x.TradingSimulation)
-            .HasForeignKey(x => x.TradingSimulationId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        builder.HasMany(x => x.Predictions)
             .WithOne(x => x.TradingSimulation)
             .HasForeignKey(x => x.TradingSimulationId)
             .OnDelete(DeleteBehavior.Cascade);

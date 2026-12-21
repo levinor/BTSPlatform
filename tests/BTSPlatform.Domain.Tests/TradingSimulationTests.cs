@@ -52,7 +52,6 @@ public sealed class TradingSimulationTests
         Assert.Equal(9.99999999m, simulation.OpenQuantity);
         Assert.Equal(8_999.000001m, simulation.CashBalance);   // 10000 - 999.999999 - 1
         Assert.Equal(1m, simulation.FeesPaid);
-        Assert.Equal(Now, simulation.LastBuyUtc);
 
         Assert.Equal(TradeType.Buy, result.Trade.Type);
         Assert.Equal(9.99999999m, result.Trade.Amount.Value);
@@ -86,7 +85,6 @@ public sealed class TradingSimulationTests
         Assert.Null(result);
         Assert.Equal(10m, simulation.CashBalance);
         Assert.Empty(simulation.Positions);
-        Assert.Null(simulation.LastBuyUtc);
     }
 
     [Fact]
@@ -229,14 +227,15 @@ public sealed class TradingSimulationTests
     }
 
     [Fact]
-    public void Cooldown_limits_buys_in_time()
+    public void Each_closed_candle_is_decided_on_only_once()
     {
         var simulation = RunningSimulation();
-        Assert.True(simulation.CanBuyAt(Now, TimeSpan.FromHours(1)));
+        var candle = new DateTime(2026, 12, 19, 8, 0, 0, DateTimeKind.Utc);
 
-        BuyOrFail(simulation, 100m, 100m, FeeOnly);
-
-        Assert.False(simulation.CanBuyAt(Now.AddMinutes(59), TimeSpan.FromHours(1)));
-        Assert.True(simulation.CanBuyAt(Now.AddMinutes(60), TimeSpan.FromHours(1)));
+        Assert.True(simulation.TryBeginDecision(candle));
+        Assert.False(simulation.TryBeginDecision(candle));                // same candle again
+        Assert.False(simulation.TryBeginDecision(candle.AddHours(-4)));   // an older candle
+        Assert.True(simulation.TryBeginDecision(candle.AddHours(4)));     // the next candle
+        Assert.Equal(candle.AddHours(4), simulation.LastDecisionCandleUtc);
     }
 }
