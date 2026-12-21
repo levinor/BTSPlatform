@@ -25,11 +25,12 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_PASSWORD: postgres
+          # Throwaway database reachable only from this job: no password, so no secret in the repo.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -54,7 +55,7 @@ jobs:
       - name: Test (PostgreSQL)
         run: dotnet test BTSPlatform.sln -c Release --no-build --verbosity normal
         env:
-          BTS_TEST_POSTGRES: Host=localhost;Port=5432;Username=postgres;Password=postgres
+          BTS_TEST_POSTGRES: Host=localhost;Port=5432;Username=postgres
 
       # Default local path (SQLite in-memory) stays covered too.
       - name: Test infrastructure (SQLite)
