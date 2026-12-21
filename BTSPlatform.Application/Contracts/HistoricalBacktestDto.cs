@@ -1,5 +1,10 @@
 namespace BTSPlatform.Application.Contracts;
 
+/// <summary>
+/// Backtest result. Final equity values are liquidation values: open positions are valued as if sold
+/// at the last close, paying slippage and fees, for both the strategy and buy &amp; hold.
+/// <see cref="ExcessReturn"/> = strategy return − buy &amp; hold return.
+/// </summary>
 public sealed record HistoricalBacktestDto(
     Guid TradingSimulationId,
     DateTime FromUtc,
@@ -28,7 +33,11 @@ public sealed record HistoricalBacktestDto(
     decimal OpenPositionAmount,
     decimal AverageEntryPrice,
     IReadOnlyCollection<BacktestEquityPointDto> EquityCurve,
-    BacktestReadinessDto Readiness);
+    BacktestReadinessDto Readiness,
+    decimal TotalFeesPaid,
+    decimal BuyAndHoldFinalEquity,
+    decimal BuyAndHoldReturn,
+    decimal ExcessReturn);
 
 public sealed record BacktestEquityPointDto(
     DateTime Timestamp,

@@ -3,6 +3,11 @@ using BTSPlatform.Application.Contracts;
 
 namespace BTSPlatform.Application.UseCases.Queries.GetHistoricalBacktest;
 
+/// <summary>
+/// Backtest parameters. Defaults mirror the live configuration defaults
+/// (TradingDecision and Risk sections); the API fills them from the active configuration.
+/// Percentages are fractions (0.05 = 5 %).
+/// </summary>
 public sealed record GetHistoricalBacktestQuery(
     Guid TradingSimulationId,
     DateTime? FromUtc = null,
@@ -15,10 +20,12 @@ public sealed record GetHistoricalBacktestQuery(
     int MacdSignalPeriod = 9,
     decimal RsiOversold = 30m,
     decimal RsiOverbought = 70m,
-    int BuyScoreThreshold = 2,
-    int SellScoreThreshold = -2,
-    decimal DefaultOrderSize = 0.1m,
-    decimal MaxPositionSize = 1.0m,
+    int BuyScoreThreshold = 1,
+    int SellScoreThreshold = -1,
+    decimal OrderSizeFraction = 0.25m,
+    decimal MaxExposureFraction = 1.0m,
     decimal StopLossPercent = 0.02m,
     decimal TakeProfitPercent = 0.04m,
+    decimal MinOrderNotional = 10m,
+    int BuyCooldownMinutes = 60,
     int MaxCurvePoints = 250) : IQuery<HistoricalBacktestDto>;

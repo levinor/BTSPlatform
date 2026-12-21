@@ -1,3 +1,4 @@
+using BTSPlatform.Application.Abstractions.Persistence;
 using BTSPlatform.Application.Contracts;
 using BTSPlatform.Application.Services;
 
@@ -8,7 +9,19 @@ public static class SimulationEndpoints
     public static IEndpointRouteBuilder MapSimulationEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/simulations")
-            .WithTags("Simulations");
+            .WithTags("Simulations")
+            .AddEndpointFilter(async (context, next) =>
+            {
+                try
+                {
+                    return await next(context);
+                }
+                catch (ConcurrencyConflictException ex)
+                {
+                    // Another operation (usually the background runner) changed the simulation meanwhile.
+                    return Results.Conflict(new { error = ex.Message });
+                }
+            });
 
         group.MapGet("/", async (ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
         {
@@ -42,6 +55,30 @@ public static class SimulationEndpoints
 
             var simulation = await simulationService.StartAsync(request, cancellationToken);
             return Results.Created($"/api/v1/simulations/{simulation.Id}", simulation);
+        });
+
+        group.MapPost("/{id:guid}/stop", async (Guid id, ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
+        {
+            var simulation = await simulationService.StopAsync(id, cancellationToken);
+            return simulation is null ? Results.NotFound() : Results.Ok(simulation);
+        });
+
+        group.MapPost("/{id:guid}/pause", async (Guid id, ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
+        {
+            var simulation = await simulationService.PauseAsync(id, cancellationToken);
+            return simulation is null ? Results.NotFound() : Results.Ok(simulation);
+        });
+
+        group.MapPost("/{id:guid}/resume", async (Guid id, ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
+        {
+            var simulation = await simulationService.ResumeAsync(id, cancellationToken);
+            return simulation is null ? Results.NotFound() : Results.Ok(simulation);
+        });
+
+        group.MapPost("/{id:guid}/close-positions", async (Guid id, ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
+        {
+            var simulation = await simulationService.ClosePositionsAsync(id, cancellationToken);
+            return simulation is null ? Results.NotFound() : Results.Ok(simulation);
         });
 
         return app;

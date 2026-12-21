@@ -14,6 +14,16 @@ public sealed class TradingSimulationConfiguration : IEntityTypeConfiguration<Tr
         builder.Property(x => x.Id).ValueGeneratedNever();
 
         builder.Property(x => x.InitialCapital).HasPrecision(18, 8).IsRequired();
+        builder.Property(x => x.CashBalance).HasPrecision(18, 8).IsRequired();
+        builder.Property(x => x.FeesPaid).HasPrecision(18, 8).IsRequired();
+        builder.Property(x => x.LastBuyUtc);
+        builder.Property<int>(BTSPlatformDbContext.VersionProperty)
+            .IsConcurrencyToken()
+            .IsRequired();
+
+        builder.Ignore(x => x.OpenPositions);
+        builder.Ignore(x => x.OpenQuantity);
+        builder.Ignore(x => x.AverageEntryPrice);
         builder.Property(x => x.PreferredExchange).HasMaxLength(32);
         builder.Property(x => x.Status).HasConversion<int>().IsRequired();
         builder.Property(x => x.CreatedUtc).IsRequired();

@@ -19,14 +19,6 @@ public sealed class PositionRepository : IPositionRepository
         await _dbContext.Positions.AddAsync(position, cancellationToken);
     }
 
-    public Task<Position?> GetOldestOpenBySimulationAsync(Guid simulationId, CancellationToken cancellationToken)
-    {
-        return _dbContext.Positions
-            .Where(x => x.TradingSimulationId == simulationId && x.Status == PositionStatus.Open)
-            .OrderBy(x => x.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-    }
-
     public async Task<IReadOnlyCollection<Position>> ListOpenBySimulationAsync(Guid simulationId, CancellationToken cancellationToken)
     {
         return await _dbContext.Positions

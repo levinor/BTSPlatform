@@ -1,30 +1,43 @@
 using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Application.Abstractions.Persistence;
 using BTSPlatform.Application.Abstractions.Trading;
+using BTSPlatform.Application.Configuration;
 using BTSPlatform.Domain.Entities;
 using BTSPlatform.Domain.Enums;
+using BTSPlatform.Domain.Services;
 using BTSPlatform.Domain.ValueObjects;
 using BTSPlatform.Infrastructure.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace BTSPlatform.Infrastructure.Integrations.Trading;
 
+/// <summary>
+/// Paper execution: fills at the latest market price through the <see cref="TradingSimulation"/> aggregate,
+/// which applies fees and cash rules. The simulation must be loaded with its open positions
+/// (<see cref="ITradingSimulationRepository.GetForTradingAsync"/>).
+/// </summary>
 public sealed class SimulationTradeExecutionGateway : ITradeExecutionGateway
 {
     private readonly ITradeRepository _tradeRepository;
     private readonly IPositionRepository _positionRepository;
     private readonly IMarketDataProvider _marketDataProvider;
+    private readonly IFeeScheduleProvider _feeScheduleProvider;
+    private readonly RiskLimits _riskLimits;
     private readonly SimulationModeOptions _options;
 
     public SimulationTradeExecutionGateway(
         ITradeRepository tradeRepository,
         IPositionRepository positionRepository,
         IMarketDataProvider marketDataProvider,
+        IFeeScheduleProvider feeScheduleProvider,
+        IOptions<RiskOptions> riskOptions,
         IOptions<SimulationModeOptions> options)
     {
         _tradeRepository = tradeRepository;
         _positionRepository = positionRepository;
         _marketDataProvider = marketDataProvider;
+        _feeScheduleProvider = feeScheduleProvider;
+        _riskLimits = riskOptions.Value.ToRiskLimits();
         _options = options.Value;
     }
 
@@ -35,89 +48,70 @@ public sealed class SimulationTradeExecutionGateway : ITradeExecutionGateway
             return;
         }
 
-        var executionTimeUtc = _options.FixedTimestampUtc is DateTime fixedTime
-            ? DateTime.SpecifyKind(fixedTime, DateTimeKind.Utc)
-            : DateTime.UtcNow;
-
-        var executionPriceValue = _options.FixedExecutionPrice
-            ?? await _marketDataProvider.GetLatestPriceAsync(simulation.Pair.ToString(), cancellationToken);
-
-        if (executionPriceValue <= 0)
-        {
-            throw new InvalidOperationException("Execution price must be greater than zero.");
-        }
-
-        var executionPrice = new Price(executionPriceValue);
-
         if (signal.Type == SignalType.Buy)
         {
-            await ExecuteBuyAsync(simulation, executionTimeUtc, executionPrice, cancellationToken);
+            await ExecuteBuyAsync(simulation, cancellationToken);
             return;
         }
 
-        await ExecuteSellAsync(simulation, executionTimeUtc, executionPrice, cancellationToken);
+        await CloseOpenPositionsAsync(simulation, cancellationToken);
     }
 
-    private async Task ExecuteBuyAsync(
-        TradingSimulation simulation,
-        DateTime executionTimeUtc,
-        Price executionPrice,
-        CancellationToken cancellationToken)
+    public async Task CloseOpenPositionsAsync(TradingSimulation simulation, CancellationToken cancellationToken)
     {
-        var openPositions = await _positionRepository.ListOpenBySimulationAsync(simulation.Id, cancellationToken);
-        var openAmount = openPositions.Sum(x => x.Amount.Value);
-        var remainingCapacity = _options.MaxPositionSize - openAmount;
-
-        var orderSize = Math.Min(_options.DefaultOrderSize, remainingCapacity);
-        if (orderSize <= 0)
+        if (simulation.OpenPositions.Count == 0)
         {
             return;
         }
 
-        var amount = new TradeAmount(orderSize);
+        var price = await GetExecutionPriceAsync(simulation, cancellationToken);
+        var fees = await _feeScheduleProvider.GetForAsync(simulation, cancellationToken);
 
-        var trade = Trade.Create(simulation.Id, TradeType.Buy, amount, executionPrice, executionTimeUtc);
-        trade.Close();
-
-        var position = Position.Open(simulation.Id, executionPrice, amount);
-
-        await _tradeRepository.AddAsync(trade, cancellationToken);
-        await _positionRepository.AddAsync(position, cancellationToken);
+        var trade = simulation.CloseAllPositions(price, fees, GetExecutionTimeUtc());
+        if (trade is not null)
+        {
+            await _tradeRepository.AddAsync(trade, cancellationToken);
+        }
     }
 
-    private async Task ExecuteSellAsync(
-        TradingSimulation simulation,
-        DateTime executionTimeUtc,
-        Price executionPrice,
-        CancellationToken cancellationToken)
+    private async Task ExecuteBuyAsync(TradingSimulation simulation, CancellationToken cancellationToken)
     {
-        decimal closedAmount = 0m;
-
-        while (true)
-        {
-            var openPosition = await _positionRepository.GetOldestOpenBySimulationAsync(simulation.Id, cancellationToken);
-            if (openPosition is null)
-            {
-                break;
-            }
-
-            openPosition.Close(executionPrice);
-            closedAmount += openPosition.Amount.Value;
-        }
-
-        if (closedAmount <= 0)
+        var now = GetExecutionTimeUtc();
+        if (!simulation.CanBuyAt(now, _riskLimits.BuyCooldown))
         {
             return;
         }
 
-        var trade = Trade.Create(
-            simulation.Id,
-            TradeType.Sell,
-            new TradeAmount(closedAmount),
-            executionPrice,
-            executionTimeUtc);
+        var price = await GetExecutionPriceAsync(simulation, cancellationToken);
+        var budget = RiskPolicy.CalculateBuyBudget(simulation, price, _riskLimits);
+        if (budget <= 0)
+        {
+            return;
+        }
 
-        trade.Close();
-        await _tradeRepository.AddAsync(trade, cancellationToken);
+        var fees = await _feeScheduleProvider.GetForAsync(simulation, cancellationToken);
+        var result = simulation.Buy(price, budget, fees, now, _riskLimits.MinOrderNotional);
+        if (result is null)
+        {
+            return;
+        }
+
+        await _tradeRepository.AddAsync(result.Trade, cancellationToken);
+        await _positionRepository.AddAsync(result.Position, cancellationToken);
     }
+
+    private async Task<Price> GetExecutionPriceAsync(TradingSimulation simulation, CancellationToken cancellationToken)
+    {
+        var value = _options.FixedExecutionPrice
+            ?? await _marketDataProvider.GetLatestPriceAsync(simulation.Pair.ToString(), cancellationToken);
+
+        return value > 0
+            ? new Price(value)
+            : throw new InvalidOperationException("Execution price must be greater than zero.");
+    }
+
+    private DateTime GetExecutionTimeUtc() =>
+        _options.FixedTimestampUtc is DateTime fixedTime
+            ? DateTime.SpecifyKind(fixedTime, DateTimeKind.Utc)
+            : DateTime.UtcNow;
 }

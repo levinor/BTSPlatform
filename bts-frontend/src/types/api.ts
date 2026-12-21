@@ -1,6 +1,6 @@
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
-export type SimulationStatus = 'Pending' | 'Running' | 'Completed' | 'Failed'
+export type SimulationStatus = 'Pending' | 'Running' | 'Completed' | 'Failed' | 'Paused'
 export type TradeType = 'Buy' | 'Sell'
 export type TradeStatus = 'Open' | 'Closed'
 export type PositionStatus = 'Open' | 'Closed'
@@ -26,6 +26,7 @@ export interface TradeDto {
   price: number
   timestamp: string
   status: TradeStatus
+  fee: number
 }
 
 export interface PositionDto {
@@ -48,6 +49,11 @@ export interface PortfolioStatsDto {
   openPositions: number
   closedPositions: number
   winRate: number
+  initialCapital: number
+  cashBalance: number
+  equity: number
+  feesPaid: number
+  marketPrice: number
 }
 
 export interface SignalPerformanceDto {
@@ -104,6 +110,10 @@ export interface HistoricalBacktestDto {
   averageEntryPrice: number
   equityCurve: BacktestEquityPointDto[]
   readiness: BacktestReadinessDto
+  totalFeesPaid: number
+  buyAndHoldFinalEquity: number
+  buyAndHoldReturn: number
+  excessReturn: number
 }
 
 export interface BacktestReadinessDto {

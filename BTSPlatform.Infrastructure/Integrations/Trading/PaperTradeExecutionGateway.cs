@@ -11,4 +11,9 @@ public sealed class PaperTradeExecutionGateway : ITradeExecutionGateway
         // Kept as a lightweight fallback for non-simulation dry runs.
         return Task.CompletedTask;
     }
+
+    public Task CloseOpenPositionsAsync(TradingSimulation simulation, CancellationToken cancellationToken)
+    {
+        return Task.CompletedTask;
+    }
 }

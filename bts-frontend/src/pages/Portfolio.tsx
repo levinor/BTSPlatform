@@ -126,8 +126,8 @@ export function Portfolio() {
   const [holdToleranceInput, setHoldToleranceInput] = useState('0.5')
   const [backtestDaysInput, setBacktestDaysInput] = useState('30')
   const [backtestLookaheadInput, setBacktestLookaheadInput] = useState('240')
-  const [backtestOrderSizeInput, setBacktestOrderSizeInput] = useState('0.1')
-  const [backtestMaxPositionInput, setBacktestMaxPositionInput] = useState('1.0')
+  const [backtestOrderSizeInput, setBacktestOrderSizeInput] = useState('25')
+  const [backtestMaxPositionInput, setBacktestMaxPositionInput] = useState('100')
   const [backtestStopInput, setBacktestStopInput] = useState('2')
   const [backtestTakeInput, setBacktestTakeInput] = useState('4')
   const [refreshing, setRefreshing] = useState(false)
@@ -149,16 +149,16 @@ export function Portfolio() {
       ? Math.max(1, Math.round(Number(backtestLookaheadInput)))
       : 240
     const backtestOrderSize = Number.isFinite(Number(backtestOrderSizeInput))
-      ? Math.max(0.0001, Number(backtestOrderSizeInput))
-      : 0.1
+      ? Math.min(1, Math.max(0.01, Number(backtestOrderSizeInput) / 100))
+      : 0.25
     const backtestMaxPosition = Number.isFinite(Number(backtestMaxPositionInput))
-      ? Math.max(0.0001, Number(backtestMaxPositionInput))
+      ? Math.min(1, Math.max(0.01, Number(backtestMaxPositionInput) / 100))
       : 1.0
     const backtestStop = Number.isFinite(Number(backtestStopInput))
-      ? Math.max(0, Number(backtestStopInput) / 100)
+      ? Math.min(0.99, Math.max(0.0001, Number(backtestStopInput) / 100))
       : 0.02
     const backtestTake = Number.isFinite(Number(backtestTakeInput))
-      ? Math.max(0.0001, Number(backtestTakeInput) / 100)
+      ? Math.min(0.99, Math.max(0.0001, Number(backtestTakeInput) / 100))
       : 0.04
 
     const now = new Date()
@@ -180,8 +180,8 @@ export function Portfolio() {
           lookaheadMinutes: backtestLookaheadMinutes,
           holdTolerancePercent: holdTolerancePercentValue,
           maxCurvePoints: 220,
-          defaultOrderSize: backtestOrderSize,
-          maxPositionSize: backtestMaxPosition,
+          orderSizeFraction: backtestOrderSize,
+          maxExposureFraction: backtestMaxPosition,
           stopLossPercent: backtestStop,
           takeProfitPercent: backtestTake,
         }),
@@ -251,13 +251,13 @@ export function Portfolio() {
             />
             <input
               className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-24 focus:outline-none focus:border-brand-500"
-              placeholder="BT size"
+              placeholder="BT size %"
               value={backtestOrderSizeInput}
               onChange={e => setBacktestOrderSizeInput(e.target.value)}
             />
             <input
               className="bg-surface-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono w-24 focus:outline-none focus:border-brand-500"
-              placeholder="BT max"
+              placeholder="BT max %"
               value={backtestMaxPositionInput}
               onChange={e => setBacktestMaxPositionInput(e.target.value)}
             />

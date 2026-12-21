@@ -1,33 +1,45 @@
 using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Application.Abstractions.Persistence;
+using BTSPlatform.Application.Abstractions.Trading;
 using BTSPlatform.Application.Common.CQRS;
 using BTSPlatform.Application.Configuration;
 using BTSPlatform.Application.Contracts;
 using BTSPlatform.Domain.Entities;
 using BTSPlatform.Domain.Enums;
+using BTSPlatform.Domain.Indicators;
+using BTSPlatform.Domain.Services;
+using BTSPlatform.Domain.ValueObjects;
 using Microsoft.Extensions.Options;
 
 namespace BTSPlatform.Application.UseCases.Queries.GetHistoricalBacktest;
 
+/// <summary>
+/// Replays the indicator strategy over historical candles. Accounting goes through an in-memory
+/// <see cref="TradingSimulation"/> (never persisted), so cash, fees and position rules are exactly
+/// the ones used by live simulation. The result is compared against buying and holding.
+/// </summary>
 public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistoricalBacktestQuery, HistoricalBacktestDto>
 {
     private readonly ITradingSimulationRepository _simulationRepository;
     private readonly IMarketDataProvider _marketDataProvider;
+    private readonly IFeeScheduleProvider _feeScheduleProvider;
     private readonly BacktestReadinessOptions _readinessOptions;
 
     public GetHistoricalBacktestQueryHandler(
         ITradingSimulationRepository simulationRepository,
         IMarketDataProvider marketDataProvider,
+        IFeeScheduleProvider feeScheduleProvider,
         IOptions<BacktestReadinessOptions> readinessOptions)
     {
         _simulationRepository = simulationRepository;
         _marketDataProvider = marketDataProvider;
+        _feeScheduleProvider = feeScheduleProvider;
         _readinessOptions = readinessOptions.Value;
     }
 
     public async Task<HistoricalBacktestDto> HandleAsync(GetHistoricalBacktestQuery query, CancellationToken cancellationToken)
     {
-        Validate(query);
+        var riskLimits = Validate(query);
 
         var simulation = await _simulationRepository.GetByIdAsync(query.TradingSimulationId, cancellationToken);
         if (simulation is null)
@@ -57,11 +69,19 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
             return Empty(simulation.Id, fromUtc, toUtc, candles.Length, simulation.InitialCapital, _readinessOptions);
         }
 
-        var initialCapital = simulation.InitialCapital;
-        var cash = initialCapital;
-        var positionAmount = 0m;
-        var averageEntryPrice = 0m;
-        var realizedPnl = 0m;
+        var fees = await _feeScheduleProvider.GetForAsync(simulation, cancellationToken);
+        var firstIndex = query.EmaSlowPeriod + query.MacdSignalPeriod;
+
+        var account = StartAccount(simulation);
+        var benchmark = StartAccount(simulation);
+
+        // Buy & hold: all capital on the first evaluated candle. With a capital too small to buy
+        // the minimum quantity it simply stays in cash (return 0).
+        benchmark.Buy(
+            new Price(candles[firstIndex].Close.Value),
+            benchmark.CashBalance,
+            fees,
+            candles[firstIndex].Timestamp);
 
         var buySignals = 0;
         var buyCorrect = 0;
@@ -75,63 +95,40 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
         var executedSells = 0;
 
         var equityCurve = new List<BacktestEquityPointDto>();
+        var initialCapital = simulation.InitialCapital;
         var peakEquity = initialCapital;
         var maxDrawdown = 0m;
 
-        for (var i = query.EmaSlowPeriod + query.MacdSignalPeriod; i < candles.Length; i++)
+        for (var i = firstIndex; i < candles.Length; i++)
         {
             var current = candles[i];
             var close = current.Close.Value;
+            var price = new Price(close);
 
-            if (positionAmount > 0 && averageEntryPrice > 0)
-            {
-                var stopLossPrice = averageEntryPrice * (1 - query.StopLossPercent);
-                var takeProfitPrice = averageEntryPrice * (1 + query.TakeProfitPercent);
-
-                if (close <= stopLossPrice || close >= takeProfitPrice)
-                {
-                    var proceeds = positionAmount * close;
-                    var cost = positionAmount * averageEntryPrice;
-                    realizedPnl += proceeds - cost;
-                    cash += proceeds;
-                    positionAmount = 0m;
-                    averageEntryPrice = 0m;
-                    executedSells++;
-                }
-            }
-
+            // Like the live engine: a stop-loss / take-profit is that candle's signal (SELL),
+            // so the strategy cannot buy back on the same candle.
             var closes = candles.Take(i + 1).Select(x => x.Close.Value).ToArray();
-            var signalType = GenerateSignal(closes, query);
+            var signalType = RiskPolicy.EvaluateProtectiveExit(account, price, riskLimits) != ProtectiveExit.None
+                ? SignalType.Sell
+                : GenerateSignal(closes, query);
 
             if (signalType == SignalType.Buy)
             {
                 buySignals++;
-                var capacity = Math.Max(0m, query.MaxPositionSize - positionAmount);
-                var affordable = close <= 0 ? 0m : cash / close;
-                var buyAmount = Math.Min(query.DefaultOrderSize, Math.Min(capacity, affordable));
-
-                if (buyAmount > 0)
+                if (account.CanBuyAt(current.Timestamp, riskLimits.BuyCooldown))
                 {
-                    var cost = buyAmount * close;
-                    cash -= cost;
-
-                    var totalCostBefore = averageEntryPrice * positionAmount;
-                    positionAmount += buyAmount;
-                    averageEntryPrice = positionAmount == 0 ? 0m : (totalCostBefore + cost) / positionAmount;
-                    executedBuys++;
+                    var budget = RiskPolicy.CalculateBuyBudget(account, price, riskLimits);
+                    if (budget > 0 && account.Buy(price, budget, fees, current.Timestamp, riskLimits.MinOrderNotional) is not null)
+                    {
+                        executedBuys++;
+                    }
                 }
             }
             else if (signalType == SignalType.Sell)
             {
                 sellSignals++;
-                if (positionAmount > 0)
+                if (account.CloseAllPositions(price, fees, current.Timestamp) is not null)
                 {
-                    var proceeds = positionAmount * close;
-                    var cost = positionAmount * averageEntryPrice;
-                    realizedPnl += proceeds - cost;
-                    cash += proceeds;
-                    positionAmount = 0m;
-                    averageEntryPrice = 0m;
                     executedSells++;
                 }
             }
@@ -144,62 +141,66 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
             if (evaluationIndex >= 0)
             {
                 var futureClose = candles[evaluationIndex].Close.Value;
-                if (close > 0)
+                var move = (futureClose - close) / close;
+                evaluatedSignals++;
+
+                var isCorrect = signalType switch
                 {
-                    var move = (futureClose - close) / close;
-                    evaluatedSignals++;
+                    SignalType.Buy => move >= query.HoldTolerancePercent,
+                    SignalType.Sell => move <= -query.HoldTolerancePercent,
+                    SignalType.Hold => Math.Abs(move) < query.HoldTolerancePercent,
+                    _ => false
+                };
 
-                    var isCorrect = signalType switch
-                    {
-                        SignalType.Buy => move >= query.HoldTolerancePercent,
-                        SignalType.Sell => move <= -query.HoldTolerancePercent,
-                        SignalType.Hold => Math.Abs(move) < query.HoldTolerancePercent,
-                        _ => false
-                    };
-
-                    if (isCorrect)
-                    {
-                        correctSignals++;
-                    }
-
+                if (isCorrect)
+                {
+                    correctSignals++;
                     switch (signalType)
                     {
-                        case SignalType.Buy when isCorrect:
+                        case SignalType.Buy:
                             buyCorrect++;
                             break;
-                        case SignalType.Sell when isCorrect:
+                        case SignalType.Sell:
                             sellCorrect++;
                             break;
-                        case SignalType.Hold when isCorrect:
+                        case SignalType.Hold:
                             holdCorrect++;
                             break;
                     }
                 }
             }
 
-            var equity = cash + (positionAmount * close);
+            var equity = account.Equity(price);
             peakEquity = Math.Max(peakEquity, equity);
             if (peakEquity > 0)
             {
-                var drawdown = (peakEquity - equity) / peakEquity;
-                maxDrawdown = Math.Max(maxDrawdown, drawdown);
+                maxDrawdown = Math.Max(maxDrawdown, (peakEquity - equity) / peakEquity);
             }
 
             equityCurve.Add(new BacktestEquityPointDto(current.Timestamp, close, equity));
         }
 
-        var finalClose = candles[^1].Close.Value;
-        var finalEquity = cash + (positionAmount * finalClose);
-        var unrealizedPnl = positionAmount > 0 && averageEntryPrice > 0
-            ? (finalClose - averageEntryPrice) * positionAmount
-            : 0m;
-        var totalReturn = initialCapital == 0 ? 0m : (finalEquity - initialCapital) / initialCapital;
+        var finalPrice = new Price(candles[^1].Close.Value);
+        var finalEquity = account.LiquidationValue(finalPrice, fees);
+        var realizedPnl = account.Positions
+            .Where(x => x.Status == PositionStatus.Closed)
+            .Sum(x => x.ProfitLoss);
+        var openCostBasis = account.OpenPositions.Sum(x => x.CostBasis);
+        var unrealizedPnl = finalEquity - account.CashBalance - openCostBasis;
+        var totalReturn = (finalEquity - initialCapital) / initialCapital;
+
+        var buyAndHoldFinalEquity = benchmark.LiquidationValue(finalPrice, fees);
+        var buyAndHoldReturn = (buyAndHoldFinalEquity - initialCapital) / initialCapital;
+        var excessReturn = totalReturn - buyAndHoldReturn;
+
+        var accuracy = Ratio(correctSignals, evaluatedSignals);
         var readiness = BuildReadiness(
             evaluatedSignals,
-            Ratio(correctSignals, evaluatedSignals),
+            accuracy,
             totalReturn,
             maxDrawdown,
             executedBuys + executedSells,
+            excessReturn,
             _readinessOptions);
 
         return new HistoricalBacktestDto(
@@ -209,7 +210,7 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
             candles.Length,
             evaluatedSignals,
             correctSignals,
-            Ratio(correctSignals, evaluatedSignals),
+            accuracy,
             buySignals,
             buyCorrect,
             Ratio(buyCorrect, buySignals),
@@ -227,10 +228,21 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
             maxDrawdown,
             executedBuys,
             executedSells,
-            positionAmount,
-            averageEntryPrice,
+            account.OpenQuantity,
+            account.AverageEntryPrice,
             DownsampleCurve(equityCurve, query.MaxCurvePoints),
-            readiness);
+            readiness,
+            account.FeesPaid,
+            buyAndHoldFinalEquity,
+            buyAndHoldReturn,
+            excessReturn);
+    }
+
+    private static TradingSimulation StartAccount(TradingSimulation source)
+    {
+        var account = TradingSimulation.Create(source.Pair, source.InitialCapital, source.PreferredExchange);
+        account.MarkRunning();
+        return account;
     }
 
     private static SignalType GenerateSignal(IReadOnlyList<decimal> closes, GetHistoricalBacktestQuery query)
@@ -241,10 +253,11 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
             return SignalType.Hold;
         }
 
-        var rsi = CalculateRsi(closes, query.RsiPeriod);
-        var emaFast = CalculateEma(closes, query.EmaFastPeriod);
-        var emaSlow = CalculateEma(closes, query.EmaSlowPeriod);
-        var (macd, macdSignal) = CalculateMacd(closes, query.EmaFastPeriod, query.EmaSlowPeriod, query.MacdSignalPeriod);
+        var rsi = TechnicalIndicators.CalculateRsi(closes, query.RsiPeriod);
+        var emaFast = TechnicalIndicators.CalculateEma(closes, query.EmaFastPeriod);
+        var emaSlow = TechnicalIndicators.CalculateEma(closes, query.EmaSlowPeriod);
+        var (macd, macdSignal, _) = TechnicalIndicators.CalculateMacd(
+            closes, query.EmaFastPeriod, query.EmaSlowPeriod, query.MacdSignalPeriod);
 
         var score = 0;
 
@@ -286,111 +299,6 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
         }
 
         return SignalType.Hold;
-    }
-
-    private static decimal CalculateRsi(IReadOnlyList<decimal> closes, int period)
-    {
-        if (closes.Count <= period)
-        {
-            throw new ArgumentException("Not enough data points to calculate RSI.", nameof(closes));
-        }
-
-        var gains = 0m;
-        var losses = 0m;
-
-        for (var i = 1; i <= period; i++)
-        {
-            var change = closes[i] - closes[i - 1];
-            if (change >= 0)
-            {
-                gains += change;
-            }
-            else
-            {
-                losses -= change;
-            }
-        }
-
-        var avgGain = gains / period;
-        var avgLoss = losses / period;
-
-        for (var i = period + 1; i < closes.Count; i++)
-        {
-            var change = closes[i] - closes[i - 1];
-            var gain = change > 0 ? change : 0m;
-            var loss = change < 0 ? -change : 0m;
-
-            avgGain = ((avgGain * (period - 1)) + gain) / period;
-            avgLoss = ((avgLoss * (period - 1)) + loss) / period;
-        }
-
-        if (avgLoss == 0)
-        {
-            return 100m;
-        }
-
-        var rs = avgGain / avgLoss;
-        return 100m - (100m / (1m + rs));
-    }
-
-    private static decimal CalculateEma(IReadOnlyList<decimal> values, int period)
-    {
-        if (values.Count < period)
-        {
-            throw new ArgumentException("Not enough data points to calculate EMA.", nameof(values));
-        }
-
-        return BuildEmaSeries(values, period)[^1];
-    }
-
-    private static (decimal Macd, decimal Signal) CalculateMacd(
-        IReadOnlyList<decimal> closes,
-        int fastPeriod,
-        int slowPeriod,
-        int signalPeriod)
-    {
-        if (closes.Count < slowPeriod + signalPeriod)
-        {
-            throw new ArgumentException("Not enough data points to calculate MACD.", nameof(closes));
-        }
-
-        var emaFast = BuildEmaSeries(closes, fastPeriod);
-        var emaSlow = BuildEmaSeries(closes, slowPeriod);
-
-        var macdSeries = new List<decimal>();
-        for (var i = slowPeriod - 1; i < closes.Count; i++)
-        {
-            macdSeries.Add(emaFast[i] - emaSlow[i]);
-        }
-
-        var signalSeries = BuildEmaSeries(macdSeries, signalPeriod);
-        return (macdSeries[^1], signalSeries[^1]);
-    }
-
-    private static decimal[] BuildEmaSeries(IReadOnlyList<decimal> values, int period)
-    {
-        if (values.Count < period)
-        {
-            throw new ArgumentException("Not enough data points to calculate EMA series.", nameof(values));
-        }
-
-        var ema = new decimal[values.Count];
-        var smoothing = 2m / (period + 1);
-
-        var initial = values.Take(period).Average();
-        for (var i = 0; i < period - 1; i++)
-        {
-            ema[i] = initial;
-        }
-
-        ema[period - 1] = initial;
-
-        for (var i = period; i < values.Count; i++)
-        {
-            ema[i] = (values[i] * smoothing) + (ema[i - 1] * (1 - smoothing));
-        }
-
-        return ema;
     }
 
     private static int FindFutureIndex(IReadOnlyList<MarketData> candles, int currentIndex, int lookaheadMinutes)
@@ -473,7 +381,11 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
             0m,
             0m,
             [],
-                BuildReadiness(0, 0m, 0m, 0m, 0, options ?? new BacktestReadinessOptions()));
+            BuildReadiness(0, 0m, 0m, 0m, 0, 0m, options ?? new BacktestReadinessOptions()),
+            0m,
+            initialCapital,
+            0m,
+            0m);
     }
 
     private static BacktestReadinessDto BuildReadiness(
@@ -482,6 +394,7 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
         decimal totalReturn,
         decimal maxDrawdown,
         int executedTrades,
+        decimal excessReturn,
         BacktestReadinessOptions options)
     {
         var strengths = new List<string>();
@@ -542,7 +455,7 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
         else if (totalReturn >= options.ReturnNonNegative)
         {
             score += 8;
-            risks.Add("Return is flat; edge may be too small after fees/slippage.");
+            risks.Add("Return is flat after fees and slippage.");
         }
         else if (totalReturn >= options.ReturnWeakNegative)
         {
@@ -591,6 +504,15 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
             risks.Add("Very low trade count; strategy may be over-conservative.");
         }
 
+        if (excessReturn < 0)
+        {
+            risks.Add("Strategy underperforms simply buying and holding over the same period.");
+        }
+        else if (excessReturn > 0)
+        {
+            strengths.Add("Strategy beats buying and holding over the same period.");
+        }
+
         score = Math.Max(0, Math.Min(100, score));
 
         var level = score >= options.ScoreReadyCandidate
@@ -609,7 +531,7 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
         return new BacktestReadinessDto(level, score, strengths, risks, recommendation);
     }
 
-    private static void Validate(GetHistoricalBacktestQuery query)
+    private static RiskLimits Validate(GetHistoricalBacktestQuery query)
     {
         if (query.LookaheadMinutes <= 0)
         {
@@ -641,29 +563,18 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
             throw new ArgumentOutOfRangeException(nameof(query.MacdSignalPeriod), "MacdSignalPeriod must be at least 2.");
         }
 
-        if (query.DefaultOrderSize <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(query.DefaultOrderSize), "DefaultOrderSize must be greater than zero.");
-        }
-
-        if (query.MaxPositionSize <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(query.MaxPositionSize), "MaxPositionSize must be greater than zero.");
-        }
-
-        if (query.StopLossPercent < 0 || query.StopLossPercent >= 1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(query.StopLossPercent), "StopLossPercent must be between 0 and 1.");
-        }
-
-        if (query.TakeProfitPercent <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(query.TakeProfitPercent), "TakeProfitPercent must be greater than zero.");
-        }
-
         if (query.MaxCurvePoints < 10)
         {
             throw new ArgumentOutOfRangeException(nameof(query.MaxCurvePoints), "MaxCurvePoints must be at least 10.");
         }
+
+        // Risk parameters are validated by the domain rules.
+        return new RiskLimits(
+            query.OrderSizeFraction,
+            query.MaxExposureFraction,
+            query.StopLossPercent,
+            query.TakeProfitPercent,
+            query.MinOrderNotional,
+            TimeSpan.FromMinutes(query.BuyCooldownMinutes));
     }
 }
