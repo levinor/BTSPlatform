@@ -83,9 +83,10 @@ public sealed class LiveTradingCycle : ILiveTradingCycle
             candles = await _candleFeed.GetRecentClosedCandlesAsync(
                 simulation.Pair, simulation.Timeframe, _historyCandles, now, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             // Without candles there is no decision, but the stops must still protect the position.
+            // An HTTP timeout surfaces as TaskCanceledException: only the runner's own cancellation stops here.
             candles = [];
             candleError = ex;
         }

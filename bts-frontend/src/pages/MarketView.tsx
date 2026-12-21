@@ -183,11 +183,11 @@ export function MarketView() {
       {/* Live strategy status */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div className="card">
-          <p className="text-xs text-slate-400 mb-1">Last price</p>
+          <p className="text-xs text-slate-400 mb-1">Last candle close</p>
           <p className="text-xl font-mono text-white">{latestPrice != null ? fmtPrice(latestPrice) : '—'}</p>
         </div>
         <div className="card">
-          <p className="text-xs text-slate-400 mb-1">Last decision</p>
+          <p className="text-xs text-slate-400 mb-1">Last signal time</p>
           <p className="text-sm text-white">{latestSignal ? new Date(latestSignal.timestamp).toLocaleString() : '—'}</p>
         </div>
         <div className="card">

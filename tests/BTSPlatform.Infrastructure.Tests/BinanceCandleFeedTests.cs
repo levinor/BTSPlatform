@@ -90,6 +90,18 @@ public sealed class BinanceCandleFeedTests
     }
 
     [Fact]
+    public async Task The_window_stays_full_during_the_close_margin()
+    {
+        var (feed, _) = Feed(totalCandles: 10);
+
+        // 2 s after candle 8 closed: candle 9 has just opened and candle 8 is still inside the margin.
+        var candles = await feed.GetRecentClosedCandlesAsync(Btc, Timeframe.FourHours, 5, Start.AddHours(36).AddSeconds(2), CancellationToken.None);
+
+        Assert.Equal(5, candles.Count);
+        Assert.Equal(Start.AddHours(28), candles[^1].OpenTimeUtc);   // candle 7
+    }
+
+    [Fact]
     public async Task Long_ranges_are_paginated_beyond_one_thousand_candles()
     {
         var (feed, exchange) = Feed(totalCandles: 2_500);

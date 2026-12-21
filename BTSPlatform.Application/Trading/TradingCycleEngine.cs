@@ -111,9 +111,10 @@ public sealed class TradingCycleEngine
         outcome.Trades.Add(trade);
         outcome.ProtectiveExit = exit.Kind;
 
+        // The executed price (after slippage), as recorded in the trade history.
         var reason = exit.Kind == ProtectiveExit.StopLoss
-            ? $"Stop-loss reached: sold at {exit.FillPrice.Value:F2}."
-            : $"Take-profit reached: sold at {exit.FillPrice.Value:F2}.";
+            ? $"Stop-loss reached: sold at {trade.Price.Value}."
+            : $"Take-profit reached: sold at {trade.Price.Value}.";
         outcome.Signals.Add(Signal.Create(simulation.Id, SignalType.Sell, reason, context.NowUtc));
     }
 

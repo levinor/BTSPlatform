@@ -23,6 +23,15 @@ namespace BTSPlatform.Application.UseCases.Queries.GetHistoricalBacktest;
 /// </summary>
 public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistoricalBacktestQuery, HistoricalBacktestDto>
 {
+    /// <summary>Candles one request may replay, warm-up included: all of BTC/USDT since 2019 at 4h fits.</summary>
+    public const int MaxCandlesPerBacktest = 25_000;
+
+    /// <summary>Longest lookahead used to score signals (30 days).</summary>
+    public const int MaxLookaheadMinutes = 30 * 24 * 60;
+
+    /// <summary>No exchange data exists before this date (Binance lists BTC/USDT from August 2017).</summary>
+    public static readonly DateTime EarliestDateUtc = new(2017, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
     private readonly ITradingSimulationRepository _simulationRepository;
     private readonly ICandleFeed _candleFeed;
     private readonly IClock _clock;
@@ -58,17 +67,29 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
 
         var now = _clock.UtcNow;
         var toUtc = DateTime.SpecifyKind(query.ToUtc ?? now, DateTimeKind.Utc);
-        var fromUtc = DateTime.SpecifyKind(query.FromUtc ?? toUtc.AddDays(-90), DateTimeKind.Utc);
+        if (toUtc < EarliestDateUtc || (query.FromUtc is DateTime requestedFrom && requestedFrom < EarliestDateUtc))
+        {
+            throw new InvalidRequestException($"FromUtc and ToUtc must not be earlier than {EarliestDateUtc:yyyy-MM-dd}.");
+        }
 
+        var fromUtc = DateTime.SpecifyKind(query.FromUtc ?? toUtc.AddDays(-90), DateTimeKind.Utc);
         if (fromUtc >= toUtc)
         {
             throw new InvalidRequestException("FromUtc must be earlier than ToUtc.");
         }
 
+        // Bounded work per request: the period plus the warm-up, counted in candles of the timeframe.
+        var timeframe = simulation.Timeframe;
+        var candleBudget = (toUtc - fromUtc).Ticks / timeframe.Duration.Ticks + query.HistoryCandles;
+        if (candleBudget > MaxCandlesPerBacktest)
+        {
+            throw new InvalidRequestException(
+                $"The period needs about {candleBudget} {timeframe.Code} candles (warm-up included); the maximum is {MaxCandlesPerBacktest}. Shorten the period.");
+        }
+
         // Load enough candles before the period for the indicators to warm up, so the first
         // evaluated candle already gets a real decision. ToUtc is a hard end: a candle that
         // closes after it is not part of the period.
-        var timeframe = simulation.Timeframe;
         var warmupStart = fromUtc - timeframe.Duration * query.HistoryCandles;
         var fetched = await _candleFeed.GetClosedCandlesAsync(
             simulation.Pair, timeframe, warmupStart, toUtc, now, cancellationToken);
@@ -77,7 +98,8 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
         var firstIndex = FirstEvaluatedIndex(candles, fromUtc, strategy.MinimumCandles);
         if (firstIndex < 0)
         {
-            return Empty(simulation.Id, fromUtc, toUtc, candles.Length, simulation.InitialCapital, _readinessOptions);
+            // No candle was evaluated (warm-up candles alone do not count).
+            return Empty(simulation.Id, fromUtc, toUtc, 0, simulation.InitialCapital, _readinessOptions);
         }
 
         var fees = await _feeScheduleProvider.GetForAsync(simulation, cancellationToken);
@@ -265,18 +287,25 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
         return account;
     }
 
+    /// <summary>First candle opening at or after the lookahead target (binary search: candles are ascending); -1 if none.</summary>
     private static int FindFutureIndex(IReadOnlyList<Candle> candles, int currentIndex, int lookaheadMinutes)
     {
         var target = candles[currentIndex].OpenTimeUtc.AddMinutes(lookaheadMinutes);
-        for (var i = currentIndex + 1; i < candles.Count; i++)
+        int low = currentIndex + 1, high = candles.Count;
+        while (low < high)
         {
-            if (candles[i].OpenTimeUtc >= target)
+            var middle = low + (high - low) / 2;
+            if (candles[middle].OpenTimeUtc >= target)
             {
-                return i;
+                high = middle;
+            }
+            else
+            {
+                low = middle + 1;
             }
         }
 
-        return -1;
+        return low < candles.Count ? low : -1;
     }
 
     private static IReadOnlyCollection<BacktestEquityPointDto> DownsampleCurve(
@@ -497,9 +526,9 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
 
     private static (IStrategy Strategy, RiskLimits Limits) Validate(GetHistoricalBacktestQuery query)
     {
-        if (query.LookaheadMinutes <= 0)
+        if (query.LookaheadMinutes <= 0 || query.LookaheadMinutes > MaxLookaheadMinutes)
         {
-            throw new InvalidRequestException("LookaheadMinutes must be greater than zero.");
+            throw new InvalidRequestException($"LookaheadMinutes must be between 1 and {MaxLookaheadMinutes}.");
         }
 
         if (query.HoldTolerancePercent < 0)

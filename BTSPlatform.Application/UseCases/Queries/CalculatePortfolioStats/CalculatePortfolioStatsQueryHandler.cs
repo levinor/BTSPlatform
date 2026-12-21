@@ -10,14 +10,14 @@ namespace BTSPlatform.Application.UseCases.Queries.CalculatePortfolioStats;
 public sealed class CalculatePortfolioStatsQueryHandler : IQueryHandler<CalculatePortfolioStatsQuery, PortfolioStatsDto>
 {
     private readonly ITradingSimulationRepository _simulationRepository;
-    private readonly IMarketDataProvider _marketDataProvider;
+    private readonly ICandleFeed _candleFeed;
 
     public CalculatePortfolioStatsQueryHandler(
         ITradingSimulationRepository simulationRepository,
-        IMarketDataProvider marketDataProvider)
+        ICandleFeed candleFeed)
     {
         _simulationRepository = simulationRepository;
-        _marketDataProvider = marketDataProvider;
+        _candleFeed = candleFeed;
     }
 
     public async Task<PortfolioStatsDto> HandleAsync(CalculatePortfolioStatsQuery query, CancellationToken cancellationToken)
@@ -37,10 +37,11 @@ public sealed class CalculatePortfolioStatsQueryHandler : IQueryHandler<Calculat
         var open = positions.Where(x => x.Status == PositionStatus.Open).ToArray();
 
         // The market price only matters with open positions; when flat, stats work even if market data is down.
+        // Default: the same price source the live cycle trades at (an explicit price in the request wins).
         var marketPrice = query.CurrentMarketPrice
             ?? (open.Length == 0
                 ? 0m
-                : await _marketDataProvider.GetLatestPriceAsync(simulation.Pair.ToString(), cancellationToken));
+                : await _candleFeed.GetLatestPriceAsync(simulation.Pair, cancellationToken));
 
         // Net of fees: closed lots already include both fees; open lots carry their cost basis (entry fee included).
         var realizedPnl = closed.Sum(x => x.ProfitLoss);
