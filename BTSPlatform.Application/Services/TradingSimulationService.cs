@@ -101,7 +101,7 @@ public sealed class TradingSimulationService : ITradingSimulationService
 
     public async Task<SimulationDto?> ClosePositionsAsync(Guid id, CancellationToken cancellationToken)
     {
-        var simulation = await _repository.GetTrackedByIdAsync(id, cancellationToken);
+        var simulation = await _repository.GetForTradingAsync(id, cancellationToken);
         if (simulation is null)
         {
             return null;

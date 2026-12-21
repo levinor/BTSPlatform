@@ -41,12 +41,21 @@ public sealed class TradingSimulationRepository : ITradingSimulationRepository
             .ToArrayAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyCollection<TradingSimulation>> ListByStatusAsync(SimulationStatus status, CancellationToken cancellationToken)
+    public async Task<TradingSimulation?> GetForTradingAsync(Guid id, CancellationToken cancellationToken)
     {
         return await _dbContext.TradingSimulations
+            .Include(x => x.Positions.Where(p => p.Status == PositionStatus.Open))
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<Guid>> ListIdsByStatusAsync(SimulationStatus status, CancellationToken cancellationToken)
+    {
+        return await _dbContext.TradingSimulations
+            .AsNoTracking()
             .Where(x => x.Status == status)
             .OrderBy(x => x.CreatedUtc)
             .Take(250)
+            .Select(x => x.Id)
             .ToArrayAsync(cancellationToken);
     }
 }

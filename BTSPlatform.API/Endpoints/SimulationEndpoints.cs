@@ -1,3 +1,4 @@
+using BTSPlatform.Application.Abstractions.Persistence;
 using BTSPlatform.Application.Contracts;
 using BTSPlatform.Application.Services;
 
@@ -8,7 +9,19 @@ public static class SimulationEndpoints
     public static IEndpointRouteBuilder MapSimulationEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/simulations")
-            .WithTags("Simulations");
+            .WithTags("Simulations")
+            .AddEndpointFilter(async (context, next) =>
+            {
+                try
+                {
+                    return await next(context);
+                }
+                catch (ConcurrencyConflictException ex)
+                {
+                    // Another operation (usually the background runner) changed the simulation meanwhile.
+                    return Results.Conflict(new { error = ex.Message });
+                }
+            });
 
         group.MapGet("/", async (ITradingSimulationService simulationService, CancellationToken cancellationToken) =>
         {

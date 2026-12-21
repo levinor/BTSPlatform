@@ -3,7 +3,7 @@ using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Domain.Enums;
 using BTSPlatform.Domain.ValueObjects;
 using BTSPlatform.Infrastructure.Configuration;
-using BTSPlatform.Infrastructure.Integrations.Trading.Indicators;
+using BTSPlatform.Domain.Indicators;
 using Microsoft.Extensions.Options;
 
 namespace BTSPlatform.Infrastructure.Integrations.MachineLearning;

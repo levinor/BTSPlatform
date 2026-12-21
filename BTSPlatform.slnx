@@ -1,4 +1,9 @@
 <Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/BTSPlatform.Application.Tests/BTSPlatform.Application.Tests.csproj" />
+    <Project Path="tests/BTSPlatform.Domain.Tests/BTSPlatform.Domain.Tests.csproj" />
+    <Project Path="tests/BTSPlatform.Infrastructure.Tests/BTSPlatform.Infrastructure.Tests.csproj" />
+  </Folder>
   <Project Path="BTSPlatform.API/BTSPlatform.API.csproj" />
   <Project Path="BTSPlatform.Application/BTSPlatform.Application.csproj" />
   <Project Path="BTSPlatform.Domain/BTSPlatform.Domain.csproj" />

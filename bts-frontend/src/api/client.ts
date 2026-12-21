@@ -132,8 +132,8 @@ export const api = {
       lookaheadMinutes?: number
       holdTolerancePercent?: number
       maxCurvePoints?: number
-      defaultOrderSize?: number
-      maxPositionSize?: number
+      orderSizeFraction?: number
+      maxExposureFraction?: number
       stopLossPercent?: number
       takeProfitPercent?: number
     },
@@ -144,8 +144,8 @@ export const api = {
     if (options?.lookaheadMinutes != null) params.set('lookaheadMinutes', String(options.lookaheadMinutes))
     if (options?.holdTolerancePercent != null) params.set('holdTolerancePercent', String(options.holdTolerancePercent))
     if (options?.maxCurvePoints != null) params.set('maxCurvePoints', String(options.maxCurvePoints))
-    if (options?.defaultOrderSize != null) params.set('defaultOrderSize', String(options.defaultOrderSize))
-    if (options?.maxPositionSize != null) params.set('maxPositionSize', String(options.maxPositionSize))
+    if (options?.orderSizeFraction != null) params.set('orderSizeFraction', String(options.orderSizeFraction))
+    if (options?.maxExposureFraction != null) params.set('maxExposureFraction', String(options.maxExposureFraction))
     if (options?.stopLossPercent != null) params.set('stopLossPercent', String(options.stopLossPercent))
     if (options?.takeProfitPercent != null) params.set('takeProfitPercent', String(options.takeProfitPercent))
 
