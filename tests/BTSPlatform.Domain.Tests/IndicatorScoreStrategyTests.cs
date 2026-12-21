@@ -66,6 +66,8 @@ public sealed class IndicatorScoreStrategyTests
     [InlineData(14, 26, 12, 9, 30, 70, 1, -1)]  // slow EMA not slower than fast
     [InlineData(14, 12, 26, 9, 70, 30, 1, -1)]  // oversold above overbought
     [InlineData(14, 12, 26, 9, 30, 70, -1, 1)]  // buy threshold below sell threshold
+    [InlineData(int.MaxValue, 12, 26, 9, 30, 70, 1, -1)]   // period so long that the history needed would overflow
+    [InlineData(14, 12, int.MaxValue, 9, 30, 70, 1, -1)]
     public void Invalid_settings_are_rejected(
         int rsi, int fast, int slow, int signal, int oversold, int overbought, int buy, int sell)
     {

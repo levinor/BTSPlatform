@@ -114,6 +114,39 @@ public sealed class HistoricalBacktestTests
     }
 
     [Fact]
+    public async Task A_period_with_too_many_candles_is_rejected_before_downloading()
+    {
+        // 25 000 four-hour candles are about 11.4 years.
+        var error = await Assert.ThrowsAsync<InvalidRequestException>(() =>
+            RunAsync(Wave(120), FeeSchedule.None, id => new GetHistoricalBacktestQuery(
+                id, FromUtc: new DateTime(2017, 1, 1, 0, 0, 0, DateTimeKind.Utc), ToUtc: new DateTime(2029, 1, 1, 0, 0, 0, DateTimeKind.Utc))));
+
+        Assert.Contains("maximum", error.Message);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]        // year 1: the warm-up would underflow DateTime
+    [InlineData(2016, 12)]    // before any exchange data
+    public async Task Dates_before_the_exchange_data_are_rejected(int year, int month)
+    {
+        var early = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        await Assert.ThrowsAsync<InvalidRequestException>(() =>
+            RunAsync(Wave(120), FeeSchedule.None, id => new GetHistoricalBacktestQuery(id, ToUtc: early)));
+        await Assert.ThrowsAsync<InvalidRequestException>(() =>
+            RunAsync(Wave(120), FeeSchedule.None, id => new GetHistoricalBacktestQuery(id, FromUtc: early)));
+    }
+
+    [Fact]
+    public async Task Warm_up_candles_alone_do_not_count_as_backtested()
+    {
+        // Only 20 candles, fewer than the strategy needs: nothing can be evaluated.
+        var result = await RunAsync(Enumerable.Repeat(100m, 20).ToArray(), FeeSchedule.None);
+
+        Assert.Equal(0, result.TotalCandles);
+    }
+
+    [Fact]
     public async Task Invalid_risk_percentages_are_rejected()
     {
         await Assert.ThrowsAsync<InvalidRequestException>(() =>

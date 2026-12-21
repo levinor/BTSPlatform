@@ -10,6 +10,9 @@ namespace BTSPlatform.Domain.Strategies;
 /// </summary>
 public sealed record IndicatorStrategySettings
 {
+    /// <summary>Longest indicator period accepted (keeps the required history small and free of overflow).</summary>
+    public const int MaxPeriod = 500;
+
     public IndicatorStrategySettings(
         int rsiPeriod,
         int emaFastPeriod,
@@ -23,6 +26,11 @@ public sealed record IndicatorStrategySettings
         if (rsiPeriod < 2 || emaFastPeriod < 2 || macdSignalPeriod < 2)
         {
             throw new ArgumentOutOfRangeException(nameof(rsiPeriod), "Indicator periods (RSI, EMA fast, MACD signal) must be at least 2.");
+        }
+
+        if (rsiPeriod > MaxPeriod || emaSlowPeriod > MaxPeriod || macdSignalPeriod > MaxPeriod)
+        {
+            throw new ArgumentOutOfRangeException(nameof(emaSlowPeriod), $"Indicator periods must be at most {MaxPeriod}.");
         }
 
         if (emaSlowPeriod <= emaFastPeriod)

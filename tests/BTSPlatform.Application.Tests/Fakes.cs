@@ -59,13 +59,18 @@ internal sealed class FakeCandleFeed(IReadOnlyList<Candle> candles, Timeframe ti
 }
 
 /// <summary>Latest price only (portfolio valuation).</summary>
-internal sealed class FakeMarketDataProvider(IReadOnlyList<decimal> prices) : IMarketDataProvider
+/// <summary>Only the live price: for code that values a portfolio, not for candle history.</summary>
+internal sealed class FakePriceFeed(decimal price) : ICandleFeed
 {
-    public Task<decimal> GetLatestPriceAsync(string symbol, CancellationToken cancellationToken) =>
-        Task.FromResult(prices[^1]);
+    public Task<decimal> GetLatestPriceAsync(TradingPair pair, CancellationToken cancellationToken) =>
+        Task.FromResult(price);
 
-    public Task<IReadOnlyCollection<MarketData>> GetHistoricalOhlcAsync(
-        Guid tradingSimulationId, string symbol, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<Candle>> GetRecentClosedCandlesAsync(
+        TradingPair pair, Timeframe timeframe, int count, DateTime nowUtc, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyList<Candle>> GetClosedCandlesAsync(
+        TradingPair pair, Timeframe timeframe, DateTime fromUtc, DateTime toUtc, DateTime nowUtc, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 }
 

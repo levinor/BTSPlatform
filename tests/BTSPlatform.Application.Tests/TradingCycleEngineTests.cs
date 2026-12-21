@@ -144,6 +144,20 @@ public sealed class TradingCycleEngineTests
     }
 
     [Fact]
+    public async Task The_stop_signal_reports_the_executed_price_after_slippage()
+    {
+        var engine = new TradingCycleEngine(new SimulatedBroker(new FixedFeeScheduleProvider(new FeeSchedule(0m, 0.01m))));
+        var simulation = RunningSimulation();
+        await engine.RunAsync(simulation, Context(new ScriptedStrategy(SignalType.Buy), [Flat(0, 100m)], MarketMove.AtPrice(100m)), CancellationToken.None);
+
+        var outcome = await engine.RunAsync(simulation, Context(new ScriptedStrategy(SignalType.Buy), [Flat(0, 100m)], MarketMove.AtPrice(90m)), CancellationToken.None);
+
+        var trade = Assert.Single(outcome.Trades);
+        Assert.NotEqual(90m, trade.Price.Value);
+        Assert.Contains($"sold at {trade.Price.Value}.", Assert.Single(outcome.Signals).Reason);
+    }
+
+    [Fact]
     public async Task Stops_still_work_on_a_cycle_without_candles()
     {
         var simulation = RunningSimulation();

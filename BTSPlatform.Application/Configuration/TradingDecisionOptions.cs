@@ -54,8 +54,8 @@ public sealed class TradingDecisionOptions
 /// <summary>Fails application startup on invalid strategy settings, reusing the domain rules.</summary>
 public sealed class TradingDecisionOptionsValidator : IValidateOptions<TradingDecisionOptions>
 {
-    /// <summary>One exchange page (1000 candles) minus the candle still in progress.</summary>
-    public const int MaxHistoryCandles = 999;
+    /// <summary>One exchange page (1000 candles) minus the candle in progress and the one inside the close margin.</summary>
+    public const int MaxHistoryCandles = 998;
 
     public ValidateOptionsResult Validate(string? name, TradingDecisionOptions options)
     {

@@ -110,8 +110,10 @@ public sealed class LiveBacktestEquivalenceTests
         Assert.All(backtest.EquityCurve, point => Assert.Equal(liveEquity[point.Timestamp], point.Equity));
     }
 
-    [Fact]
-    public async Task When_candles_cannot_be_loaded_the_stops_still_run_and_the_error_is_reported()
+    [Theory]
+    [InlineData(false)]   // the klines endpoint answers with an error
+    [InlineData(true)]    // the klines request times out (HttpClient reports it as TaskCanceledException)
+    public async Task When_candles_cannot_be_loaded_the_stops_still_run_and_the_error_is_reported(bool timeout)
     {
         var simulation = TradingSimulation.Create(TradingPair.FromSymbol("BTCUSDT"), Capital, null);
         simulation.MarkRunning();
@@ -121,7 +123,7 @@ public sealed class LiveBacktestEquivalenceTests
         var cycle = new LiveTradingCycle(
             new FakeSimulationRepository(simulation),
             store, store, store, store, store,
-            new CandlesDownFeed(price: 90m),
+            new CandlesDownFeed(price: 90m, timeout),
             clock,
             new TradingCycleEngine(new SimulatedBroker(new FixedFeeScheduleProvider(FeeSchedule.None))),
             new IndicatorScoreStrategy(Strategy.ToStrategySettings()),
@@ -130,7 +132,7 @@ public sealed class LiveBacktestEquivalenceTests
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => cycle.RunAsync(simulation.Id, CancellationToken.None));
 
-        Assert.IsType<HttpRequestException>(error.InnerException);
+        Assert.IsType(timeout ? typeof(TaskCanceledException) : typeof(HttpRequestException), error.InnerException);
         Assert.Empty(simulation.OpenPositions);
         Assert.Equal(TradeType.Sell, Assert.Single(store.Trades).Type);
         Assert.Contains("Stop-loss", Assert.Single(store.Signals).Reason);
@@ -138,18 +140,22 @@ public sealed class LiveBacktestEquivalenceTests
     }
 
     /// <summary>Price available, candle history failing (e.g. the klines endpoint is down).</summary>
-    private sealed class CandlesDownFeed(decimal price) : Abstractions.MarketData.ICandleFeed
+    private sealed class CandlesDownFeed(decimal price, bool timeout) : Abstractions.MarketData.ICandleFeed
     {
         public Task<IReadOnlyList<Candle>> GetRecentClosedCandlesAsync(
             TradingPair pair, Timeframe timeframe, int count, DateTime nowUtc, CancellationToken cancellationToken) =>
-            throw new HttpRequestException("klines unavailable");
+            throw Failure();
 
         public Task<IReadOnlyList<Candle>> GetClosedCandlesAsync(
             TradingPair pair, Timeframe timeframe, DateTime fromUtc, DateTime toUtc, DateTime nowUtc, CancellationToken cancellationToken) =>
-            throw new HttpRequestException("klines unavailable");
+            throw Failure();
 
         public Task<decimal> GetLatestPriceAsync(TradingPair pair, CancellationToken cancellationToken) =>
             Task.FromResult(price);
+
+        private Exception Failure() => timeout
+            ? new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.")
+            : new HttpRequestException("klines unavailable");
     }
 
     [Fact]

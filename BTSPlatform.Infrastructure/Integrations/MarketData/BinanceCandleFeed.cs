@@ -23,6 +23,9 @@ public sealed class BinanceCandleFeed : ICandleFeed
     /// <summary>Binance's maximum candles per request.</summary>
     public const int PageSize = 1000;
 
+    /// <summary>Most closed candles one recent request can return (one page minus the two dropped candles).</summary>
+    public const int MaxRecentCandles = PageSize - 2;
+
     /// <summary>A candle is final only this long after its close time (tolerates small clock differences).</summary>
     public static readonly TimeSpan CloseMargin = TimeSpan.FromSeconds(5);
 
@@ -53,20 +56,21 @@ public sealed class BinanceCandleFeed : ICandleFeed
         DateTime nowUtc,
         CancellationToken cancellationToken)
     {
-        if (count <= 0 || count >= PageSize)
+        if (count <= 0 || count > MaxRecentCandles)
         {
-            throw new ArgumentOutOfRangeException(nameof(count), $"Count must be between 1 and {PageSize - 1}.");
+            throw new ArgumentOutOfRangeException(nameof(count), $"Count must be between 1 and {MaxRecentCandles}.");
         }
 
         var symbol = Symbol(pair);
 
-        // One extra candle: the latest one returned is usually still in progress.
+        // Two extra candles: the latest one is usually still in progress, and for a few seconds after a
+        // close the one before it is still inside the close margin. Both are dropped, the window stays full.
         var cacheKey = $"binance:recent:{symbol}:{timeframe.Code}:{count}";
         var page = await _memoryCache.GetOrCreateAsync(cacheKey, async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(_options.OhlcCacheSeconds);
             var fetchedAtUtc = _clock.UtcNow;
-            var candles = await FetchAsync($"api/v3/klines?symbol={symbol}&interval={timeframe.Code}&limit={count + 1}", cancellationToken);
+            var candles = await FetchAsync($"api/v3/klines?symbol={symbol}&interval={timeframe.Code}&limit={count + 2}", cancellationToken);
             return new FetchedCandles(candles, fetchedAtUtc);
         });
 
