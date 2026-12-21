@@ -1,5 +1,6 @@
 using BTSPlatform.Application.Abstractions.MarketData;
 using BTSPlatform.Application.Abstractions.Persistence;
+using BTSPlatform.Application.Common;
 using BTSPlatform.Application.Common.CQRS;
 using BTSPlatform.Application.Contracts;
 using BTSPlatform.Domain.Enums;
@@ -23,7 +24,7 @@ public sealed class CalculatePortfolioStatsQueryHandler : IQueryHandler<Calculat
     {
         if (query.CurrentMarketPrice is decimal requestedPrice && requestedPrice <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(query.CurrentMarketPrice), "CurrentMarketPrice must be greater than zero.");
+            throw new InvalidRequestException("CurrentMarketPrice must be greater than zero.");
         }
 
         // Cash and positions come from one snapshot: reading them separately could mix pre-trade cash

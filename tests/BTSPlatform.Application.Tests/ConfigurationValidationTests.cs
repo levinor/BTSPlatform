@@ -43,4 +43,47 @@ public sealed class ConfigurationValidationTests
 
         Assert.Equal(valid, result.Succeeded);
     }
+
+    [Fact]
+    public void Default_strategy_settings_are_valid()
+    {
+        Assert.True(new TradingDecisionOptionsValidator().Validate(null, new TradingDecisionOptions()).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("4h", 200, 26, 12, true)]
+    [InlineData("3h", 200, 26, 12, false)]    // unsupported timeframe
+    [InlineData("4h", 10, 26, 12, false)]     // not enough history for EMA 26 + MACD 9
+    [InlineData("4h", 5000, 26, 12, false)]   // more than one exchange page
+    [InlineData("4h", 200, 12, 26, false)]    // slow EMA faster than fast EMA
+    public void Strategy_settings_are_validated(string timeframe, int history, int slow, int fast, bool valid)
+    {
+        var options = new TradingDecisionOptions
+        {
+            Timeframe = timeframe,
+            HistoryCandles = history,
+            EmaSlowPeriod = slow,
+            EmaFastPeriod = fast
+        };
+
+        var result = new TradingDecisionOptionsValidator().Validate(null, options);
+
+        Assert.Equal(valid, result.Succeeded);
+        if (!valid)
+        {
+            Assert.Contains("TradingDecision", result.FailureMessage);
+        }
+    }
+
+    [Theory]
+    [InlineData(15, true)]
+    [InlineData(0, false)]
+    [InlineData(-5, false)]
+    public void Max_decision_delay_must_be_positive(int minutes, bool valid)
+    {
+        var result = new TradingDecisionOptionsValidator().Validate(
+            null, new TradingDecisionOptions { MaxDecisionDelayMinutes = minutes });
+
+        Assert.Equal(valid, result.Succeeded);
+    }
 }

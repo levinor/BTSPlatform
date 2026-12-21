@@ -8,7 +8,6 @@ using BTSPlatform.Application.UseCases.Queries.GetMarketData;
 using BTSPlatform.Application.UseCases.Queries.GetOpenPositions;
 using BTSPlatform.Application.UseCases.Queries.GetSignals;
 using BTSPlatform.Application.UseCases.Queries.GetTradeHistory;
-using BTSPlatform.Infrastructure.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace BTSPlatform.API.Endpoints;
@@ -18,7 +17,8 @@ public static class TradingDataEndpoints
     public static IEndpointRouteBuilder MapTradingDataEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/simulations/{id:guid}")
-            .WithTags("Trading Data");
+            .WithTags("Trading Data")
+            .WithErrorMapping();
 
         group.MapGet("/trades", GetTrades)
             .WithName("GetTrades")
@@ -42,7 +42,7 @@ public static class TradingDataEndpoints
 
         group.MapGet("/backtest-historical", GetHistoricalBacktest)
             .WithName("GetHistoricalBacktest")
-            .WithDescription("Run a historical walk-forward backtest over CoinGecko OHLC data");
+            .WithDescription("Replay history through the live trading cycle and compare it with buy & hold");
 
         group.MapGet("/market", GetMarketData)
             .WithName("GetMarketData")
@@ -177,7 +177,7 @@ public static class TradingDataEndpoints
             stopLossPercent ?? risk.StopLossPercent,
             takeProfitPercent ?? risk.TakeProfitPercent,
             risk.MinOrderNotional,
-            risk.BuyCooldownMinutes,
+            strategy.HistoryCandles,
             maxCurvePoints ?? 250);
 
         var report = await queryDispatcher.DispatchAsync<GetHistoricalBacktestQuery, HistoricalBacktestDto>(query, cancellationToken);

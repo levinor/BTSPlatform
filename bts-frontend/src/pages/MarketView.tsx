@@ -36,12 +36,6 @@ function fmtPrice(v: number) {
   return `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-function extractMlPrediction(reason: string): 'BUY' | 'SELL' | 'HOLD' | 'UNKNOWN' {
-  const match = reason.match(/ML prediction suggests\s+(BUY|SELL|HOLD)/i)
-  if (!match) return 'UNKNOWN'
-  return match[1].toUpperCase() as 'BUY' | 'SELL' | 'HOLD'
-}
-
 function extractScore(reason: string): number | null {
   const match = reason.match(/Score=\s*(-?\d+)/i)
   if (!match) return null
@@ -141,7 +135,6 @@ export function MarketView() {
 
   const priceUp = priceChange != null && priceChange >= 0
   const latestSignal = signals.length > 0 ? signals[signals.length - 1] : null
-  const latestMlPrediction = latestSignal ? extractMlPrediction(latestSignal.reason) : 'UNKNOWN'
   const latestScore = latestSignal ? extractScore(latestSignal.reason) : null
 
   const activeData = mode === 'Live' ? chartData : historicalChartData
@@ -194,8 +187,8 @@ export function MarketView() {
           <p className="text-xl font-mono text-white">{latestPrice != null ? fmtPrice(latestPrice) : '—'}</p>
         </div>
         <div className="card">
-          <p className="text-xs text-slate-400 mb-1">Last ML prediction</p>
-          <p className="text-xl font-mono text-white">{latestMlPrediction}</p>
+          <p className="text-xs text-slate-400 mb-1">Last decision</p>
+          <p className="text-sm text-white">{latestSignal ? new Date(latestSignal.timestamp).toLocaleString() : '—'}</p>
         </div>
         <div className="card">
           <p className="text-xs text-slate-400 mb-1">Last signal</p>

@@ -1,5 +1,5 @@
 using BTSPlatform.Application.Abstractions.Persistence;
-using BTSPlatform.Application.Abstractions.Trading;
+using BTSPlatform.Application.Trading;
 using BTSPlatform.Domain.Enums;
 using BTSPlatform.Infrastructure.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,15 +85,7 @@ public sealed class SimulationRunnerService : BackgroundService
     private async Task ProcessSimulationAsync(Guid simulationId, CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<ITradingSimulationRepository>();
-        var tradingEngine = scope.ServiceProvider.GetRequiredService<ITradingEngine>();
-
-        var simulation = await repository.GetForTradingAsync(simulationId, cancellationToken);
-        if (simulation is null)
-        {
-            return;
-        }
-
-        await tradingEngine.ExecuteCycleAsync(simulation, cancellationToken);
+        var cycle = scope.ServiceProvider.GetRequiredService<ILiveTradingCycle>();
+        await cycle.RunAsync(simulationId, cancellationToken);
     }
 }

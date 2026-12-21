@@ -38,26 +38,50 @@ public static class RiskPolicy
     }
 
     /// <summary>
-    /// Stop-loss / take-profit check against the average entry price of the open lots.
+    /// Stop-loss / take-profit check against the average entry price of the open lots, over every
+    /// price seen since the previous cycle. Returns the kind of exit and its fill price, or null.
+    /// <list type="bullet">
+    /// <item>The stop is hit when the low reaches the stop level; it fills at the stop level, or at the
+    /// open when the price gapped below it. The take-profit mirrors that with the high.</item>
+    /// <item>A move that opens beyond a level exits there at the open (a gap): that happened first.</item>
+    /// <item>Otherwise, when one move touches both levels the order inside the candle is unknown, so the
+    /// stop-loss is assumed (the conservative choice).</item>
+    /// <item>Live, the move is a single observed price, so the fill is that price.</item>
+    /// </list>
     /// </summary>
-    public static ProtectiveExit EvaluateProtectiveExit(TradingSimulation simulation, Price marketPrice, RiskLimits limits)
+    public static ProtectiveExitFill? EvaluateProtectiveExit(TradingSimulation simulation, MarketMove move, RiskLimits limits)
     {
         var averageEntry = simulation.AverageEntryPrice;
         if (averageEntry <= 0)
         {
-            return ProtectiveExit.None;
+            return null;
         }
 
-        if (marketPrice.Value <= averageEntry * (1 - limits.StopLossPercent))
+        var stopLevel = averageEntry * (1 - limits.StopLossPercent);
+        var takeLevel = averageEntry * (1 + limits.TakeProfitPercent);
+
+        if (move.Open <= stopLevel)
         {
-            return ProtectiveExit.StopLoss;
+            return new ProtectiveExitFill(ProtectiveExit.StopLoss, new Price(move.Open));
         }
 
-        if (marketPrice.Value >= averageEntry * (1 + limits.TakeProfitPercent))
+        if (move.Open >= takeLevel)
         {
-            return ProtectiveExit.TakeProfit;
+            return new ProtectiveExitFill(ProtectiveExit.TakeProfit, new Price(move.Open));
         }
 
-        return ProtectiveExit.None;
+        if (move.Low <= stopLevel)
+        {
+            return new ProtectiveExitFill(ProtectiveExit.StopLoss, new Price(stopLevel));
+        }
+
+        if (move.High >= takeLevel)
+        {
+            return new ProtectiveExitFill(ProtectiveExit.TakeProfit, new Price(takeLevel));
+        }
+
+        return null;
     }
 }
+
+public sealed record ProtectiveExitFill(ProtectiveExit Kind, Price FillPrice);
