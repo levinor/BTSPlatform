@@ -48,13 +48,22 @@ public sealed class TradingSimulationRepository : ITradingSimulationRepository
             .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
     }
 
+    public async Task<TradingSimulation?> GetWithPositionsAsync(Guid id, CancellationToken cancellationToken)
+    {
+        // Single-query include (no split query): one SQL statement, so one consistent snapshot.
+        return await _dbContext.TradingSimulations
+            .AsNoTracking()
+            .Include(x => x.Positions)
+            .AsSingleQuery()
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+    }
+
     public async Task<IReadOnlyCollection<Guid>> ListIdsByStatusAsync(SimulationStatus status, CancellationToken cancellationToken)
     {
         return await _dbContext.TradingSimulations
             .AsNoTracking()
             .Where(x => x.Status == status)
             .OrderBy(x => x.CreatedUtc)
-            .Take(250)
             .Select(x => x.Id)
             .ToArrayAsync(cancellationToken);
     }

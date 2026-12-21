@@ -14,6 +14,12 @@ public interface ITradingSimulationRepository
     /// </summary>
     Task<TradingSimulation?> GetForTradingAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Read-only snapshot of a simulation and all its positions, loaded in a single query so cash and
+    /// positions are consistent with each other even while the runner is trading.
+    /// </summary>
+    Task<TradingSimulation?> GetWithPositionsAsync(Guid id, CancellationToken cancellationToken);
+
     Task<IReadOnlyCollection<TradingSimulation>> ListAsync(CancellationToken cancellationToken);
     Task<IReadOnlyCollection<Guid>> ListIdsByStatusAsync(SimulationStatus status, CancellationToken cancellationToken);
 }

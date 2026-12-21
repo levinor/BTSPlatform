@@ -90,7 +90,7 @@ public sealed class SimulationTradeExecutionGateway : ITradeExecutionGateway
         }
 
         var fees = await _feeScheduleProvider.GetForAsync(simulation, cancellationToken);
-        var result = simulation.Buy(price, budget, fees, now);
+        var result = simulation.Buy(price, budget, fees, now, _riskLimits.MinOrderNotional);
         if (result is null)
         {
             return;

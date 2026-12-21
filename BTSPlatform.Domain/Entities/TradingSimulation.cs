@@ -99,9 +99,10 @@ public sealed class TradingSimulation
 
     /// <summary>
     /// Spends up to <paramref name="quoteBudget"/> (fee included) to open a new long lot.
-    /// Returns null when the budget cannot buy the minimum tradable quantity (1e-8 units).
+    /// Returns null when the budget cannot buy the minimum tradable quantity (1e-8 units) or when the
+    /// traded notional (fees excluded) would fall below <paramref name="minNotional"/>.
     /// </summary>
-    public BuyResult? Buy(Price marketPrice, decimal quoteBudget, FeeSchedule fees, DateTime nowUtc)
+    public BuyResult? Buy(Price marketPrice, decimal quoteBudget, FeeSchedule fees, DateTime nowUtc, decimal minNotional = 0m)
     {
         EnsureRunning();
 
@@ -131,7 +132,7 @@ public sealed class TradingSimulation
 
         var notional = Money.RoundUp(quantity * executionPrice);
         var fee = Money.RoundUp(fees.FeeFor(notional));
-        if (notional + fee > quoteBudget)
+        if (notional + fee > quoteBudget || notional < minNotional)
         {
             return null;
         }

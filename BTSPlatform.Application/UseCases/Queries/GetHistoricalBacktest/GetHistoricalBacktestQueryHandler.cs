@@ -118,7 +118,7 @@ public sealed class GetHistoricalBacktestQueryHandler : IQueryHandler<GetHistori
                 if (account.CanBuyAt(current.Timestamp, riskLimits.BuyCooldown))
                 {
                     var budget = RiskPolicy.CalculateBuyBudget(account, price, riskLimits);
-                    if (budget > 0 && account.Buy(price, budget, fees, current.Timestamp) is not null)
+                    if (budget > 0 && account.Buy(price, budget, fees, current.Timestamp, riskLimits.MinOrderNotional) is not null)
                     {
                         executedBuys++;
                     }

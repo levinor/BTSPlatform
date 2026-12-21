@@ -90,6 +90,22 @@ public sealed class TradingSimulationTests
     }
 
     [Fact]
+    public void Buy_checks_the_minimum_on_the_traded_notional_excluding_fees()
+    {
+        // A $10 budget with a 0.1 % fee only buys ~$9.99 of BTC, below a $10 minimum order.
+        var simulation = RunningSimulation(40m);
+
+        Assert.Null(simulation.Buy(new Price(100m), 10m, FeeOnly, Now, minNotional: 10m));
+        Assert.Equal(40m, simulation.CashBalance);
+        Assert.Empty(simulation.Positions);
+
+        // With room for the fee on top, the notional reaches the minimum and the buy goes through.
+        var result = simulation.Buy(new Price(100m), 10.02m, FeeOnly, Now, minNotional: 10m);
+        Assert.NotNull(result);
+        Assert.True(result!.Position.EntryNotional >= 10m);
+    }
+
+    [Fact]
     public void Buy_requires_a_running_simulation()
     {
         var simulation = TradingSimulation.Create(TradingPair.FromSymbol("BTCUSDT"), 1_000m, null);

@@ -68,7 +68,9 @@ public sealed class BinanceMarketDataProvider : IMarketDataProvider
         var limit = ResolveLimit(normalizedFrom, normalizedTo, interval);
         var cacheKey = $"binance:klines:{normalizedSymbol}:{interval}:{limit}:{normalizedFrom:yyyyMMddHHmm}:{normalizedTo:yyyyMMddHHmm}";
 
-        return await _memoryCache.GetOrCreateAsync(cacheKey, async entry =>
+        // The cache holds raw candles shared by every caller; entities are created per call so each
+        // simulation gets its own TradingSimulationId and entity ids (never another caller's instances).
+        var klines = await _memoryCache.GetOrCreateAsync(cacheKey, async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(_options.OhlcCacheSeconds);
 
@@ -80,33 +82,35 @@ public sealed class BinanceMarketDataProvider : IMarketDataProvider
             var raw = await client.GetFromJsonAsync<List<List<JsonElement>>>(uri, cancellationToken)
                 ?? [];
 
-            return (IReadOnlyCollection<BTSPlatform.Domain.Entities.MarketData>)raw
+            return raw
                 .Where(x => x.Count >= 6)
-                .Select(x => MapKline(tradingSimulationId, x))
-                .Where(x => x.Timestamp >= normalizedFrom && x.Timestamp <= normalizedTo)
-                .OrderBy(x => x.Timestamp)
+                .Select(ParseKline)
+                .Where(x => x.OpenTimeUtc >= normalizedFrom && x.OpenTimeUtc <= normalizedTo)
+                .OrderBy(x => x.OpenTimeUtc)
                 .ToArray();
-        }) ?? Array.Empty<BTSPlatform.Domain.Entities.MarketData>();
+        }) ?? [];
+
+        return klines
+            .Select(x => BTSPlatform.Domain.Entities.MarketData.Create(
+                tradingSimulationId,
+                x.OpenTimeUtc,
+                new Price(x.Open),
+                new Price(x.Close),
+                new Price(x.High),
+                new Price(x.Low),
+                x.Volume))
+            .ToArray();
     }
 
-    private static BTSPlatform.Domain.Entities.MarketData MapKline(Guid tradingSimulationId, IReadOnlyList<JsonElement> row)
-    {
-        var openTime = DateTimeOffset.FromUnixTimeMilliseconds(ParseInt64(row[0])).UtcDateTime;
-        var open = ParseDecimal(row[1]);
-        var high = ParseDecimal(row[2]);
-        var low = ParseDecimal(row[3]);
-        var close = ParseDecimal(row[4]);
-        var volume = ParseDecimal(row[5]);
+    private static Kline ParseKline(IReadOnlyList<JsonElement> row) => new(
+        DateTimeOffset.FromUnixTimeMilliseconds(ParseInt64(row[0])).UtcDateTime,
+        ParseDecimal(row[1]),
+        ParseDecimal(row[2]),
+        ParseDecimal(row[3]),
+        ParseDecimal(row[4]),
+        ParseDecimal(row[5]));
 
-        return BTSPlatform.Domain.Entities.MarketData.Create(
-            tradingSimulationId,
-            openTime,
-            new Price(open),
-            new Price(close),
-            new Price(high),
-            new Price(low),
-            volume);
-    }
+    private sealed record Kline(DateTime OpenTimeUtc, decimal Open, decimal High, decimal Low, decimal Close, decimal Volume);
 
     private static long ParseInt64(JsonElement value)
     {

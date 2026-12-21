@@ -15,6 +15,8 @@ internal sealed class FakeSimulationRepository(TradingSimulation simulation) : I
     public Task AddAsync(TradingSimulation s, CancellationToken cancellationToken) => throw new NotSupportedException();
     public Task<TradingSimulation?> GetTrackedByIdAsync(Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
     public Task<TradingSimulation?> GetForTradingAsync(Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<TradingSimulation?> GetWithPositionsAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(id == simulation.Id ? simulation : null);
     public Task<IReadOnlyCollection<TradingSimulation>> ListAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     public Task<IReadOnlyCollection<Guid>> ListIdsByStatusAsync(SimulationStatus status, CancellationToken cancellationToken) => throw new NotSupportedException();
 }

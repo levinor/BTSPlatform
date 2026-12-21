@@ -18,6 +18,9 @@ public static class RiskPolicy
     /// <summary>
     /// Quote amount (fee included) to spend on the next buy, or 0 when no buy is allowed:
     /// one order is a fraction of equity, total exposure is capped, and cash is never exceeded.
+    /// The minimum-notional check here is only a pre-filter on the fee-inclusive budget; the
+    /// authoritative check on the traded notional (fees excluded) is done by
+    /// <see cref="TradingSimulation.Buy"/> with <see cref="RiskLimits.MinOrderNotional"/>.
     /// </summary>
     public static decimal CalculateBuyBudget(TradingSimulation simulation, Price marketPrice, RiskLimits limits)
     {
