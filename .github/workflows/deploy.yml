@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy_azure:
-        description: "Optional: deploy to Azure"
+        description: "Run the Azure deploy placeholder (prints instructions, does not deploy)"
         required: false
         type: boolean
         default: false
@@ -102,21 +102,10 @@ jobs:
           push: false
           tags: btsplatform-api:ci
 
-      - name: Build ML image when present in repo
-        if: ${{ hashFiles('BTS-ML-Service/Dockerfile') != '' }}
-        uses: docker/build-push-action@v7
-        with:
-          context: BTS-ML-Service
-          file: BTS-ML-Service/Dockerfile
-          push: false
-          tags: btsplatform-ml:ci
-
-      - name: ML image skipped notice
-        if: ${{ hashFiles('BTS-ML-Service/Dockerfile') == '' }}
-        run: echo "Skipping ML image build (BTS-ML-Service/Dockerfile not found in this repo)."
-
+  # Placeholder: logs in to Azure and prints instructions, it does NOT deploy anything.
+  # A green run of this job is not a release. Deploy with infra/DEPLOYMENT.md, section 4.
   optional-deploy-azure:
-    name: Optional Deploy to Azure
+    name: Azure deploy (placeholder, does not deploy)
     runs-on: ubuntu-latest
     needs: docker-build
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_azure == true }}

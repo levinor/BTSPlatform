@@ -1,276 +1,163 @@
-# BTSPlatform deployment guide (local + Azure, step by step)
+# BTSPlatform deployment guide (local + Azure)
 
-This guide is written for first-time users.
+## 0. What gets deployed
 
-## 0. What will be deployed
+Runtime components:
 
-Core runtime components:
+1. API (`BTSPlatform.API`, .NET 8). It also hosts the background simulation runner.
+2. PostgreSQL 16 database.
+3. Frontend (`bts-frontend`, React + Vite), optional.
 
-1. API (`BTSPlatform.API`) on .NET 8.
-2. PostgreSQL database.
-3. Frontend (`bts-frontend`) for UI.
-4. Optional ML service container.
+Market data comes from Binance's public API (no API key needed).
 
-Azure infra template (`infra/main.bicep`) creates:
+The Azure template (`infra/main.bicep`) creates:
 
-1. Resource Group scoped resources.
-2. App Service Plan + App Service (API host).
-3. PostgreSQL Flexible Server + database.
-4. Container Apps Environment + ML Container App.
-5. Log Analytics workspace.
+1. App Service Plan (Linux, B1) and App Service (API host).
+2. PostgreSQL Flexible Server (Burstable B1ms) and the database.
 
 ## 1. Prerequisites
 
 Local machine:
 
-1. Git
-2. .NET 8 SDK
-3. Docker Desktop
-4. Node.js 20+ and npm (for frontend)
+1. Docker Desktop.
+2. .NET 8 SDK (only to run the API outside Docker).
+3. Node.js 20.19+ or 22.12+ and npm (only for the frontend; required by Vite 8).
 
 Azure:
 
-1. Azure subscription
-2. Azure CLI (`az`)
-3. Permission to create resources (Contributor on target subscription/resource group)
+1. An Azure subscription and the Azure CLI (`az`).
+2. Contributor permission on the target resource group.
 
-## 2. Local deployment (minimal, recommended)
-
-This is the easiest path and works with this repo only.
-
-### 2.1 Start PostgreSQL in Docker
-
-```bash
-docker compose up postgres -d
-```
-
-### 2.2 Run API
-
-PowerShell example:
-
-```powershell
-$env:ASPNETCORE_ENVIRONMENT='Development'
-$env:ConnectionStrings__Postgres='Host=localhost;Port=5432;Database=btsplatform;Username=bts;Password=bts'
-$env:ExternalProviders__MarketDataProvider='CoinGecko'
-$env:BacktestReadinessProfiles__ActiveProfile='Aggressive'
-dotnet run --project BTSPlatform.API
-```
-
-API should be available at:
-
-1. `http://localhost:5137/swagger` (dotnet profile)
-2. health: `http://localhost:5137/api/v1/health`
-
-### 2.3 Run frontend
-
-```bash
-cd bts-frontend
-npm install
-npm run dev
-```
-
-Frontend default URL:
-
-1. `http://localhost:3000`
-
-Important:
-
-1. Check `bts-frontend/vite.config.ts` proxy target and ensure it points to your API URL.
-
-## 3. Local full stack with docker compose
-
-`docker-compose.yml` references `../BTS-ML-Service`.
-
-Use this only if you also have that folder available as sibling repo.
+## 2. Local: everything in Docker (recommended)
 
 ```bash
 docker compose up --build
 ```
 
-Expected services:
+| Service | URL |
+|---|---|
+| API (Swagger) | `http://localhost:8080/swagger` (bound to `127.0.0.1` only) |
+| Health | `http://localhost:8080/api/v1/health` |
+| PostgreSQL | `localhost:5432` (user `bts`, password `bts`; local only) |
 
-1. API: `http://localhost:8080/swagger`
-2. PostgreSQL: `localhost:5432`
-3. ML: `http://localhost:8001` (if ML repo exists)
+In the `Development` environment the API applies the EF Core migrations on startup. **Back up an existing
+database first:** the Phase 1.A migration deletes all existing simulations and their history.
 
-## 4. Azure deployment from zero
+## 3. Local: API with the .NET SDK
 
-This section assumes you start with an empty subscription.
-
-### 4.0 Azure services you need to create
-
-If you prefer Azure Portal over CLI, create these services in this order:
-
-1. Resource Group (`rg-bts-dev`).
-2. Azure Container Registry (Basic).
-3. Deploy Bicep template (this creates App Service, PostgreSQL, Container Apps env/app, Log Analytics).
-4. Static Web App (optional, for frontend hosting).
-
-Portal navigation quick map:
-
-1. Resource Group: Azure Portal -> Resource groups -> Create.
-2. ACR: Azure Portal -> Container registries -> Create.
-3. Bicep deployment: Azure Portal -> Resource group -> Deploy a custom template.
-4. Static Web App: Azure Portal -> Static Web Apps -> Create.
-
-### 4.1 Login and select subscription
+Start only the database, then run the API:
 
 ```bash
-az login
-az account set --subscription "<SUBSCRIPTION_ID_OR_NAME>"
+docker compose up postgres -d
 ```
 
-### 4.2 Create resource group
+```powershell
+$env:ASPNETCORE_ENVIRONMENT='Development'
+$env:ConnectionStrings__Postgres='Host=localhost;Port=5432;Database=btsplatform;Username=bts;Password=bts'
+dotnet run --project BTSPlatform.API
+```
+
+API: `http://localhost:5137/swagger`.
+
+Frontend (proxies `/api` to `http://localhost:5137`, see `bts-frontend/vite.config.ts`):
 
 ```bash
+cd bts-frontend
+npm install
+npm run dev          # http://localhost:3000
+```
+
+## 4. Azure
+
+> **Security first.** The API has **no authentication**: anyone who can reach it can create, pause and close
+> simulations. Disabling Swagger is not access control. Before the App Service is reachable from the internet,
+> enable **App Service Authentication** (Microsoft Entra ID) or restrict access (access restrictions by IP, or a
+> private endpoint). Treat this deployment as a private demo.
+
+> **Back up before upgrading.** With `migrateOnStartup=true` the API applies pending migrations on start, and
+> the Phase 1.A migration deletes all existing simulations and their history. Take a backup of an existing
+> database (`pg_dump`, or a PostgreSQL Flexible Server backup) first. A fresh database is not affected.
+
+All commands below are PowerShell, so the password variable and the deployment run in the same shell.
+
+### 4.1 Login and resource group
+
+```powershell
+az login
+az account set --subscription "<SUBSCRIPTION_ID_OR_NAME>"
 az group create --name rg-bts-dev --location westeurope
 ```
 
-### 4.3 Create Azure Container Registry (ACR)
+### 4.2 Deploy the infrastructure (Bicep)
 
-```bash
-az acr create \
-  --resource-group rg-bts-dev \
-  --name <UNIQUE_ACR_NAME> \
-  --sku Basic \
-  --admin-enabled false
-```
+The App Service and PostgreSQL names must be unique across all of Azure. The template appends a suffix derived
+from the resource group (`nameSuffix`, e.g. `bts-dev-api-3fk2qa`); pass your own with
+`--parameters nameSuffix=<4-13 lowercase letters/digits>` if you prefer.
 
-Get login server:
-
-```bash
-az acr show --name <UNIQUE_ACR_NAME> --query loginServer -o tsv
-```
-
-### 4.4 Deploy infrastructure (Bicep)
-
-Set DB password first:
-
-PowerShell:
+The database password is read from an environment variable, so it never lives in the repository. The
+`.bicepparam` file already points at `main.bicep`:
 
 ```powershell
-$env:DB_ADMIN_PASSWORD='<STRONG_PASSWORD>'
+$env:DB_ADMIN_PASSWORD = '<STRONG_PASSWORD>'
+
+# First deployment: create the schema on startup.
+az deployment group create `
+  --name bts-infra `
+  --resource-group rg-bts-dev `
+  --parameters infra/main.dev.bicepparam `
+  --parameters migrateOnStartup=true `
+  --query properties.outputs
+
+# Keep the App Service name for the publish step.
+$appName = az deployment group show --resource-group rg-bts-dev --name bts-infra `
+  --query properties.outputs.appServiceName.value -o tsv
 ```
 
-Deploy:
+### 4.3 App settings
 
-```bash
-az deployment group create \
-  --resource-group rg-bts-dev \
-  --template-file infra/main.bicep \
-  --parameters infra/main.dev.bicepparam \
-  --parameters containerRegistryServer=<YOUR_ACR_LOGIN_SERVER> \
-  --parameters dbAdminPassword=$DB_ADMIN_PASSWORD
+The template writes **all** application settings: `ASPNETCORE_ENVIRONMENT=Production`, the PostgreSQL
+connection string (built from the server it creates and the password above), `MIGRATE_ON_STARTUP` and
+`ExternalProviders__MarketDataProvider=Binance`.
+
+ARM replaces the whole list on every deployment, so settings added by hand in the portal are lost on the next
+redeploy. Add any other setting (`EnableSwagger`, `BacktestReadinessProfiles__ActiveProfile`, …) to
+`appSettings` in `main.bicep`. For production, move the connection string to a Key Vault reference.
+
+After the first successful start, redeploy without `migrateOnStartup=true` (it defaults to `false`).
+
+### 4.4 Publish the API
+
+`az webapp deploy --type zip` needs a ZIP file with the published files at its root:
+
+```powershell
+dotnet publish BTSPlatform.API/BTSPlatform.API.csproj -c Release -o publish
+Compress-Archive -Path publish/* -DestinationPath api.zip -Force
+az webapp deploy --resource-group rg-bts-dev --name $appName --src-path api.zip --type zip
 ```
 
-### 4.5 Build and publish API
+The `optional-deploy-azure` job in `.github/workflows/deploy.yml` is a **placeholder**: it logs in and prints
+instructions, but it does not deploy. A green run of it is not a release.
 
-Option A (recommended now): deploy app code to App Service from CI/CD.
+### 4.5 Frontend (optional)
 
-Option B: publish from local machine:
+The frontend calls the API with the relative base `/api/v1` (`bts-frontend/src/api/client.ts`), so it only
+works when the browser can reach `/api` **on the same origin** that serves the page:
 
-```bash
-dotnet publish BTSPlatform.API/BTSPlatform.API.csproj -c Release
-```
+- **Same origin (works today):** serve `bts-frontend/dist` from the same host as the API, or put both behind
+  one reverse proxy that routes `/api/*` to the App Service.
+- **Separate origins (e.g. Static Web Apps + App Service):** requires two changes that do not exist yet: a
+  configurable API base URL in the frontend build, and a CORS policy in the API for the frontend's origin.
 
-Then deploy to App Service using `az webapp deploy` or your CI pipeline.
+## 5. Validation checklist
 
-### 4.6 Build and publish ML container image
+1. `GET /api/v1/health` returns 200.
+2. Unauthenticated requests are rejected (if you enabled App Service Authentication).
+3. `POST /api/v1/simulations` with `{"symbol":"BTCUSDT","initialCapital":1000}` returns a running simulation.
+4. `GET /api/v1/simulations/{id}/backtest-historical` returns results and the buy & hold comparison.
 
-If you have ML service source:
+## 6. Troubleshooting
 
-```bash
-docker build -t <YOUR_ACR_LOGIN_SERVER>/bts-ml-prediction:latest <PATH_TO_ML_SERVICE>
-az acr login --name <UNIQUE_ACR_NAME>
-docker push <YOUR_ACR_LOGIN_SERVER>/bts-ml-prediction:latest
-```
-
-### 4.7 Configure App Service settings
-
-Azure Portal -> App Service -> Configuration -> Application settings:
-
-Required:
-
-1. `ASPNETCORE_ENVIRONMENT=Production`
-2. `ConnectionStrings__Postgres=Host=<pg-host>;Port=5432;Database=btsplatform;Username=btsadmin;Password=<pw>;SSL Mode=Require`
-3. `ExternalProviders__MarketDataProvider=CoinGecko`
-4. `ML__ServiceUrl=https://<container-app-fqdn>`
-5. `MIGRATE_ON_STARTUP=true` (first start only)
-6. `EnableSwagger=false`
-
-Readiness profile selector:
-
-1. `BacktestReadinessProfiles__ActiveProfile=Conservative` (recommended production default)
-
-Optional fine-tuning:
-
-1. `BacktestReadiness__ScoreReadyCandidate`
-2. `BacktestReadiness__ScoreShadowOnly`
-3. `BacktestReadiness__AccuracyGood`
-4. `BacktestReadiness__DrawdownAcceptable`
-
-After first successful startup:
-
-1. Set `MIGRATE_ON_STARTUP=false`
-
-### 4.8 Frontend deployment in Azure (recommended)
-
-Recommended service:
-
-1. Azure Static Web Apps (free tier available for early stage).
-
-Basic steps:
-
-1. Create Static Web App in Azure Portal.
-2. Connect your GitHub repository.
-3. Set app location to `bts-frontend`.
-4. Build command: `npm run build`.
-5. Output location: `dist`.
-
-Important CORS note:
-
-1. If frontend and API run on different domains, API must allow frontend origin via CORS policy.
-2. Current API template does not include explicit CORS middleware yet.
-3. If you deploy frontend separately, add CORS configuration in API before production traffic.
-
-Alternative:
-
-1. Keep frontend behind same domain/reverse proxy as API to avoid cross-origin issues.
-
-## 5. Validation checklist after deploy
-
-1. Health endpoint returns 200: `/api/v1/health`
-2. Swagger available only where expected.
-3. Can create simulation with `POST /api/v1/simulations`.
-4. `signal-performance` returns non-error response.
-5. `backtest-historical` returns `readiness` block.
-6. Frontend can load dashboard and simulation pages.
-
-## 6. How to switch Conservative vs Aggressive
-
-Local:
-
-1. Set `BacktestReadinessProfiles__ActiveProfile=Conservative` or `Aggressive` before starting API.
-
-Azure:
-
-1. Change App Setting `BacktestReadinessProfiles__ActiveProfile`.
-2. Restart App Service.
-
-## 7. Troubleshooting
-
-Common issues:
-
-1. `Connection string is not configured`: missing `ConnectionStrings__Postgres`.
-2. Frontend cannot call API: Vite proxy target mismatch in `bts-frontend/vite.config.ts`.
-3. CoinGecko rate/response issues: check `ExternalProviders` settings and logs.
-4. No backtest evaluations (`evaluatedSignals=0`): widen date range or reduce lookahead.
-5. Compose fails on ML: `../BTS-ML-Service` folder not present.
-
-## 8. Optional CI/CD notes
-
-Current workflow file:
-
-1. `.github/workflows/deploy.yml`
-
-It builds/tests and includes an optional Azure deploy job placeholder. You can extend that job with your chosen release strategy.
+1. `Connection string is not configured`: `ConnectionStrings__Postgres` is missing; redeploy the template.
+2. A setting changed in the portal disappeared: the template overwrote it; add it to `main.bicep`.
+3. Frontend cannot reach the API: check the proxy target in `bts-frontend/vite.config.ts` (local) or the same-origin routing (Azure).
+4. Backtest returns 400: the period exceeds the candle budget (25,000 candles including warm-up) or starts before 2017.

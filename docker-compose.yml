@@ -1,20 +1,17 @@
-version: "3.9"
-
 services:
-  # ── .NET Backend API ──────────────────────────────────────────────────────
+  # ── .NET API (also runs the background simulation runner) ────────────────
   btsplatform-api:
-    container_name: btsplatform-api
     build:
       context: .
       dockerfile: BTSPlatform.API/Dockerfile
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"   # loopback only: the API has no authentication
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: Development   # applies EF Core migrations on startup and enables Swagger
       ASPNETCORE_URLS: http://+:8080
+      # Local throwaway database credentials (not a secret).
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=btsplatform;Username=bts;Password=bts
-      ExternalProviders__MarketDataProvider: Stub
-      ML__ServiceUrl: http://ml-prediction:8000
+      ExternalProviders__MarketDataProvider: Binance   # public market data, no API key
     depends_on:
       postgres:
         condition: service_healthy
@@ -23,13 +20,12 @@ services:
   # ── PostgreSQL ────────────────────────────────────────────────────────────
   postgres:
     image: postgres:16-alpine
-    container_name: btsplatform-postgres
     environment:
       POSTGRES_USER: bts
       POSTGRES_PASSWORD: bts
       POSTGRES_DB: btsplatform
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"   # loopback only: local credentials below
     volumes:
       - btsplatform-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -39,21 +35,5 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # ── Python ML Prediction Service ──────────────────────────────────────────
-  ml-prediction:
-    container_name: btsplatform-ml
-    build:
-      context: ../BTS-ML-Service
-      dockerfile: Dockerfile
-    ports:
-      - "8001:8000"
-    environment:
-      USE_STUB: "true"
-      MODEL_PATH: /app/models/model.pkl
-    volumes:
-      - btsplatform-ml-models:/app/models
-    restart: unless-stopped
-
 volumes:
   btsplatform-postgres-data:
-  btsplatform-ml-models:
