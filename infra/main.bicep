@@ -20,11 +20,19 @@ param dbAdminPassword string
 @description('Initial database name')
 param dbName string = 'btsplatform'
 
+@description('Apply EF Core migrations when the API starts. Enable for the first deployment and for schema upgrades (back up the database first: some migrations are destructive).')
+param migrateOnStartup bool = false
+
+@description('Suffix that makes the globally unique names (App Service, PostgreSQL) unique. Defaults to a hash of the resource group.')
+@minLength(4)
+@maxLength(13)
+param nameSuffix string = take(uniqueString(resourceGroup().id), 6)
+
 // ─── Naming ──────────────────────────────────────────────────────────────────
 var prefix   = 'bts-${env}'
-var appName  = '${prefix}-api'
+var appName  = '${prefix}-api-${nameSuffix}'   // globally unique (*.azurewebsites.net)
 var planName = '${prefix}-plan'
-var pgName   = '${prefix}-pg'
+var pgName   = '${prefix}-pg-${nameSuffix}'    // globally unique (*.postgres.database.azure.com)
 
 // ─── App Service Plan — Basic B1 (~$13/month) ────────────────────────────────
 resource appServicePlan 'Microsoft.Web/serverfarms@2023-12-01' = {
@@ -60,14 +68,16 @@ resource appService 'Microsoft.Web/sites@2023-12-01' = {
       ftpsState: 'Disabled'
       alwaysOn: false            // disabled on Basic — saves cost; enable if needed
       healthCheckPath: '/api/v1/health'
+      // ARM replaces the whole list on every deployment: every setting the API needs lives here,
+      // so a redeploy never leaves the app without its database. Settings added by hand in the
+      // portal are overwritten. For production, move the connection string to a Key Vault reference.
       appSettings: [
         { name: 'ASPNETCORE_ENVIRONMENT',               value: 'Production' }
         { name: 'ASPNETCORE_URLS',                      value: 'http://+:8080' }
         { name: 'WEBSITES_PORT',                        value: '8080' }
-        // Connection string injected at deploy time via CI or Key Vault reference
-        { name: 'ConnectionStrings__Postgres',          value: '' }
+        { name: 'ConnectionStrings__Postgres',          value: 'Host=${postgresServer.properties.fullyQualifiedDomainName};Port=5432;Database=${dbName};Username=${dbAdminUser};Password=${dbAdminPassword};SSL Mode=Require' }
+        { name: 'MIGRATE_ON_STARTUP',                   value: string(migrateOnStartup) }
         { name: 'ExternalProviders__MarketDataProvider', value: 'Binance' }
-        { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: '' }
       ]
     }
   }
@@ -123,6 +133,7 @@ resource postgresFirewallAppService 'Microsoft.DBforPostgreSQL/flexibleServers/f
 }
 
 // ─── Outputs ─────────────────────────────────────────────────────────────────
+output appServiceName      string = appService.name
 output appServiceUrl       string = 'https://${appService.properties.defaultHostName}'
 output postgresHost        string = postgresServer.properties.fullyQualifiedDomainName
 output appServicePrincipalId string = appService.identity.principalId

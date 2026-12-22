@@ -157,7 +157,12 @@ flowchart LR
 
 ## Running it
 
-**Requirements:** Docker. For development without Docker, you also need the .NET 8 SDK and Node 20+.
+**Requirements:** Docker. To run the API outside Docker you also need the .NET 8 SDK. Node.js is only needed for the
+frontend: **20.19+ or 22.12+** (required by Vite 8).
+
+> **Upgrading an existing database? Back it up first.** Migrations run automatically on startup in Development,
+> and the Phase 1.A migration deletes all existing simulations and their history (a deliberate reset when the
+> engine changed). A fresh database is not affected.
 
 ### Everything in Docker (API + PostgreSQL)
 
@@ -165,7 +170,7 @@ flowchart LR
 docker compose up --build
 ```
 
-- Swagger: <http://localhost:8080/swagger>
+- Swagger: <http://localhost:8080/swagger>. Both ports are bound to `127.0.0.1` only, because the API has no authentication.
 - Migrations are applied on startup. Market data comes from Binance's public API, so no API key is needed.
 
 ```bash
@@ -193,9 +198,12 @@ If you run the API in Docker instead (port 8080), change the proxy target in `vi
 
 ```bash
 dotnet test BTSPlatform.sln                                   # SQLite in memory
-BTS_TEST_POSTGRES="Host=localhost;Username=postgres" \
-  dotnet test BTSPlatform.sln                                 # against a real PostgreSQL
+BTS_TEST_POSTGRES="Host=localhost;Username=bts;Password=bts" \
+  dotnet test BTSPlatform.sln                                 # against the Compose PostgreSQL
 ```
+
+Leave `Database` out of `BTS_TEST_POSTGRES`: each test creates and drops its own database, so the role needs
+permission to create databases (the Compose `bts` user has it).
 
 ### Main endpoints
 
@@ -213,6 +221,8 @@ The full list is in Swagger.
 ## Limitations and what I would do next
 
 - **Simulation only:** no real orders are sent to an exchange.
+- **No authentication:** the API is meant for local use. It must not be exposed publicly without App Service
+  authentication or network restrictions (see `infra/DEPLOYMENT.md`).
 - **One asset, one strategy:** BTC/USDT only, with an RSI + EMA + MACD score on 4h candles. That is a textbook
   strategy, and the results above are what such strategies usually deliver after costs.
 - **No historical store yet:** the backtest downloads candles on every request.

@@ -5,7 +5,7 @@ services:
       context: .
       dockerfile: BTSPlatform.API/Dockerfile
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"   # loopback only: the API has no authentication
     environment:
       ASPNETCORE_ENVIRONMENT: Development   # applies EF Core migrations on startup and enables Swagger
       ASPNETCORE_URLS: http://+:8080
@@ -25,7 +25,7 @@ services:
       POSTGRES_PASSWORD: bts
       POSTGRES_DB: btsplatform
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"   # loopback only: local credentials below
     volumes:
       - btsplatform-postgres-data:/var/lib/postgresql/data
     healthcheck:

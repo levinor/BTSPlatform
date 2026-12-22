@@ -165,36 +165,40 @@ export function Portfolio() {
     const from = new Date(now)
     from.setUTCDate(now.getUTCDate() - backtestDays)
 
-    try {
-      const [s, p, perf, bt] = await Promise.all([
-        api.portfolio(id, price),
-        api.positions(id),
-        api.signalPerformance(id, {
-          limit: 200,
-          lookaheadMinutes,
-          holdTolerancePercent: holdTolerancePercentValue,
-        }),
-        api.backtestHistorical(id, {
-          fromUtc: from.toISOString(),
-          toUtc: now.toISOString(),
-          lookaheadMinutes: backtestLookaheadMinutes,
-          holdTolerancePercent: holdTolerancePercentValue,
-          maxCurvePoints: 220,
-          orderSizeFraction: backtestOrderSize,
-          maxExposureFraction: backtestMaxPosition,
-          stopLossPercent: backtestStop,
-          takeProfitPercent: backtestTake,
-        }),
-      ])
-      setStats(s)
-      setPositions(p)
-      setSignalPerf(perf)
-      setBacktest(bt)
-    } catch (ex: unknown) {
-      setError(ex instanceof Error ? ex.message : 'Failed to load')
-    } finally {
-      setRefreshing(false)
+    // Each panel loads independently: a slow or failing analysis (signal performance, backtest)
+    // never hides the portfolio and positions, which are the cheap, essential part.
+    const failures: string[] = []
+    const track = <T,>(label: string, request: Promise<T>, apply: (value: T) => void) =>
+      request.then(apply, (ex: unknown) => {
+        failures.push(`${label}: ${ex instanceof Error ? ex.message : 'failed to load'}`)
+      })
+
+    setError(null)
+    await Promise.all([
+      track('Portfolio', api.portfolio(id, price), setStats),
+      track('Positions', api.positions(id), setPositions),
+      track('Signal performance', api.signalPerformance(id, {
+        limit: 200,
+        lookaheadMinutes,
+        holdTolerancePercent: holdTolerancePercentValue,
+      }), setSignalPerf),
+      track('Backtest', api.backtestHistorical(id, {
+        fromUtc: from.toISOString(),
+        toUtc: now.toISOString(),
+        lookaheadMinutes: backtestLookaheadMinutes,
+        holdTolerancePercent: holdTolerancePercentValue,
+        maxCurvePoints: 220,
+        orderSizeFraction: backtestOrderSize,
+        maxExposureFraction: backtestMaxPosition,
+        stopLossPercent: backtestStop,
+        takeProfitPercent: backtestTake,
+      }), setBacktest),
+    ])
+
+    if (failures.length > 0) {
+      setError(failures.join(' · '))
     }
+    setRefreshing(false)
   }
 
   useEffect(() => {
@@ -291,10 +295,16 @@ export function Portfolio() {
 
       {loading ? (
         <LoadingPane />
-      ) : error ? (
+      ) : !stats && error ? (
         <ErrorPane message={error} />
       ) : stats ? (
         <>
+          {/* Partial failure: what loaded stays visible, the rest is reported here. */}
+          {error && (
+            <div role="alert" className="mb-6 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm text-rose-400">
+              {error}
+            </div>
+          )}
           {/* KPI row */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <StatCard
