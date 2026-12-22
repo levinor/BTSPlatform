@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // BTS Platform — Azure Infrastructure
-// Resources: App Service (B1) | PostgreSQL Flexible (Burstable B1ms) | Container Apps
+// Resources: App Service (B1) | PostgreSQL Flexible (Burstable B1ms)
 // ─────────────────────────────────────────────────────────────────────────────
 
 @description('Short environment name prefix used for all resource names')
@@ -9,12 +9,6 @@ param env string = 'dev'
 
 @description('Azure region for all resources')
 param location string = resourceGroup().location
-
-@description('Container registry login server (e.g. myacr.azurecr.io)')
-param containerRegistryServer string
-
-@description('ML service container image tag')
-param mlImageTag string = 'latest'
 
 @description('PostgreSQL admin username')
 param dbAdminUser string = 'btsadmin'
@@ -31,21 +25,6 @@ var prefix   = 'bts-${env}'
 var appName  = '${prefix}-api'
 var planName = '${prefix}-plan'
 var pgName   = '${prefix}-pg'
-var caEnvName = '${prefix}-cae'
-var caAppName = '${prefix}-ml'
-var logName  = '${prefix}-logs'
-var acrPullId = '7f951cdd-cf9e-4d44-9d0c-fef900a12c53' // AcrPull built-in role
-
-// ─── Log Analytics (free 5 GB/month) ─────────────────────────────────────────
-resource logWorkspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
-  name: logName
-  location: location
-  properties: {
-    sku: { name: 'PerGB2018' }
-    retentionInDays: 30           // minimum — reduces cost
-    features: { enableLogAccessUsingOnlyResourcePermissions: true }
-  }
-}
 
 // ─── App Service Plan — Basic B1 (~$13/month) ────────────────────────────────
 resource appServicePlan 'Microsoft.Web/serverfarms@2023-12-01' = {
@@ -87,8 +66,7 @@ resource appService 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'WEBSITES_PORT',                        value: '8080' }
         // Connection string injected at deploy time via CI or Key Vault reference
         { name: 'ConnectionStrings__Postgres',          value: '' }
-        { name: 'ExternalProviders__MarketDataProvider', value: 'CoinGecko' }
-        { name: 'ML__ServiceUrl',                       value: 'https://${caAppName}.${caEnv.properties.defaultDomain}' }
+        { name: 'ExternalProviders__MarketDataProvider', value: 'Binance' }
         { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: '' }
       ]
     }
@@ -144,89 +122,7 @@ resource postgresFirewallAppService 'Microsoft.DBforPostgreSQL/flexibleServers/f
   }
 }
 
-// ─── Container Apps Environment ───────────────────────────────────────────────
-resource caEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
-  name: caEnvName
-  location: location
-  properties: {
-    appLogsConfiguration: {
-      destination: 'log-analytics'
-      logAnalyticsConfiguration: {
-        customerId: logWorkspace.properties.customerId
-        sharedKey: logWorkspace.listKeys().primarySharedKey
-      }
-    }
-  }
-}
-
-// ─── ML Prediction — Container App (scale-to-zero = free when idle) ──────────
-resource mlContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
-  name: caAppName
-  location: location
-  identity: {
-    type: 'SystemAssigned'
-  }
-  properties: {
-    managedEnvironmentId: caEnv.id
-    configuration: {
-      ingress: {
-        external: false           // internal only — called by App Service
-        targetPort: 8000
-        transport: 'auto'
-      }
-      registries: [
-        {
-          server: containerRegistryServer
-          identity: 'system'     // uses managed identity for ACR pull
-        }
-      ]
-    }
-    template: {
-      containers: [
-        {
-          name: 'ml-prediction'
-          image: '${containerRegistryServer}/bts-ml-prediction:${mlImageTag}'
-          resources: {
-            cpu: json('0.25')    // 0.25 vCPU — lowest possible
-            memory: '0.5Gi'      // 512 MB
-          }
-          env: [
-            { name: 'USE_STUB',     value: 'true' }
-            { name: 'MODEL_PATH',   value: '/app/models/model.pkl' }
-            { name: 'PORT',         value: '8000' }
-          ]
-          probes: [
-            {
-              type: 'Readiness'
-              httpGet: { path: '/health', port: 8000, scheme: 'HTTP' }
-              initialDelaySeconds: 10
-              periodSeconds: 20
-            }
-            {
-              type: 'Liveness'
-              httpGet: { path: '/health', port: 8000, scheme: 'HTTP' }
-              initialDelaySeconds: 15
-              periodSeconds: 30
-            }
-          ]
-        }
-      ]
-      scale: {
-        minReplicas: 0           // scale-to-zero = $0 when not used
-        maxReplicas: 2
-        rules: [
-          {
-            name: 'http-scaling'
-            http: { metadata: { concurrentRequests: '10' } }
-          }
-        ]
-      }
-    }
-  }
-}
-
 // ─── Outputs ─────────────────────────────────────────────────────────────────
 output appServiceUrl       string = 'https://${appService.properties.defaultHostName}'
 output postgresHost        string = postgresServer.properties.fullyQualifiedDomainName
-output mlContainerAppUrl   string = 'https://${mlContainerApp.properties.configuration.ingress.fqdn}'
 output appServicePrincipalId string = appService.identity.principalId

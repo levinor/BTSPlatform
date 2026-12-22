@@ -15,7 +15,7 @@ No ejecuta operaciones reales en Binance en el flujo normal actual.
 - Frontend React: visualiza simulaciones, mercado, historial y portfolio.
 - API .NET 8: orquesta simulaciones, consultas y metrica de rendimiento.
 - PostgreSQL: guarda simulaciones, trades, posiciones, senales y market data.
-- CoinGecko: fuente de precios y OHLC historico.
+- Binance (API publica, sin clave): fuente de precios y velas historicas.
 
 ## 3. Flujo recomendado de uso (paso a paso)
 
@@ -162,7 +162,7 @@ Si siempre ves `evaluatedSignals = 0`, suele ser por:
 
 1. Ventana `lookahead` muy grande para el rango disponible.
 2. Rango temporal demasiado corto.
-3. Pocos datos historicos de CoinGecko para ese corte.
+3. Pocos datos historicos de Binance para ese corte (el par empieza en agosto de 2017).
 
 ## 9. Configuracion de readiness por perfiles
 
